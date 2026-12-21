@@ -1,0 +1,140 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../app_services.dart';
+import '../core/result.dart';
+import '../models/scan_document.dart';
+import '../services/export_service.dart';
+import 'ui_helpers.dart';
+
+enum OutputAction {
+  share('مشاركة (إيميل، واتساب...)', Icons.share),
+  save('حفظ في الجهاز', Icons.save_alt),
+  print('طباعة', Icons.print);
+
+  const OutputAction(this.label, this.icon);
+  final String label;
+  final IconData icon;
+}
+
+class ExportChoice {
+  const ExportChoice(this.format, this.quality, this.pageSize, this.action);
+  final ExportFormat format;
+  final ExportQuality quality;
+  final PdfPageSize pageSize;
+  final OutputAction action;
+}
+
+/// Asks for format/quality, then exports and runs [initialAction].
+Future<void> runExport(BuildContext context, ScanDocument doc, {required OutputAction initialAction,
+    List<String>? onlyPageIds}) async {
+  final choice = await showModalBottomSheet<ExportChoice>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (_) => _ExportSheet(initialAction: initialAction),
+  );
+  if (choice == null || !context.mounted) return;
+  final services = AppServices.instance;
+  final pages = doc.pages.where((p) => onlyPageIds == null || onlyPageIds.contains(p.id));
+  final req = ExportRequest(
+    title: doc.title,
+    pageFiles: [for (final p in pages) services.store.outputFile(doc.id, p.id).path],
+    format: choice.action == OutputAction.print ? ExportFormat.pdf : choice.format,
+    quality: choice.quality,
+    pageSize: choice.pageSize,
+  );
+  final exported = await withProgress(context, 'جارٍ تجهيز الملف...', () => services.exporter.export(req));
+  if (!context.mounted) return;
+  switch (exported) {
+    case Err(:final error):
+      showError(context, error);
+    case Ok(value: final files):
+      switch (choice.action) {
+        case OutputAction.share:
+          final r = await services.actions.share(files, subject: doc.title);
+          if (r case Err(:final error) when context.mounted) showError(context, error);
+        case OutputAction.save:
+          final r = await services.actions.saveToDevice(files);
+          if (!context.mounted) return;
+          switch (r) {
+            case Ok(:final value) when value > 0:
+              showInfo(context, value == 1 ? 'تم الحفظ' : 'تم حفظ $value ملفات');
+            case Ok():
+              break;
+            case Err(:final error):
+              showError(context, error);
+          }
+        case OutputAction.print:
+          final r = await services.actions.printPdf(files.first);
+          if (r case Err(:final error) when context.mounted) showError(context, error);
+      }
+  }
+}
+
+class _ExportSheet extends StatefulWidget {
+  const _ExportSheet({required this.initialAction});
+  final OutputAction initialAction;
+
+  @override
+  State<_ExportSheet> createState() => _ExportSheetState();
+}
+
+class _ExportSheetState extends State<_ExportSheet> {
+  var _format = ExportFormat.pdf;
+  var _quality = ExportQuality.high;
+  var _size = PdfPageSize.a4;
+  late var _action = widget.initialAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final isPrint = _action == OutputAction.print;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('تصدير المستند', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 12),
+          SegmentedButton<OutputAction>(
+            segments: [
+              for (final a in OutputAction.values)
+                ButtonSegment(value: a, icon: Icon(a.icon), label: Text(a.label.split(' ').first)),
+            ],
+            selected: {_action},
+            onSelectionChanged: (s) => setState(() => _action = s.first),
+          ),
+          if (!isPrint) ...[
+            const SizedBox(height: 16),
+            const Text('نوع الملف'),
+            Wrap(spacing: 8, children: [
+              for (final f in ExportFormat.values)
+                ChoiceChip(label: Text(f.label), selected: _format == f, onSelected: (_) => setState(() => _format = f)),
+            ]),
+          ],
+          const SizedBox(height: 12),
+          const Text('الجودة'),
+          Wrap(spacing: 8, children: [
+            for (final q in ExportQuality.values)
+              ChoiceChip(label: Text(q.label), selected: _quality == q, onSelected: (_) => setState(() => _quality = q)),
+          ]),
+          if (isPrint || _format == ExportFormat.pdf) ...[
+            const SizedBox(height: 12),
+            const Text('حجم صفحة PDF'),
+            Wrap(spacing: 8, children: [
+              for (final s in PdfPageSize.values)
+                ChoiceChip(label: Text(s.label), selected: _size == s, onSelected: (_) => setState(() => _size = s)),
+            ]),
+          ],
+          const SizedBox(height: 20),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              icon: Icon(_action.icon),
+              label: Text(_action.label),
+              onPressed: () => Navigator.pop(context, ExportChoice(_format, _quality, _size, _action)),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+}
