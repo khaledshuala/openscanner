@@ -30,11 +30,11 @@ class ExportChoice {
 
 /// Asks for format/quality, then exports [doc] (or some of its pages) and runs the action.
 Future<void> runExport(BuildContext context, ScanDocument doc,
-    {required OutputAction initialAction, List<String>? onlyPageIds}) {
-  final store = AppServices.instance.store;
-  final pages = doc.pages.where((p) => onlyPageIds == null || onlyPageIds.contains(p.id));
-  return runExportFiles(context, doc.title, [for (final p in pages) store.outputFile(doc.id, p.id).path],
-      initialAction: initialAction);
+    {required OutputAction initialAction, List<String>? onlyPageIds}) async {
+  final pages = doc.pages.where((p) => onlyPageIds == null || onlyPageIds.contains(p.id)).toList();
+  final files = await AppServices.instance.composer.pageFiles(doc.id, pages);
+  if (!context.mounted) return;
+  return runExportFiles(context, doc.title, files, initialAction: initialAction);
 }
 
 /// Exports any list of page images as one output (one PDF / one ZIP / images).

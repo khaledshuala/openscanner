@@ -145,7 +145,7 @@ Future<void> autoSaveDocument(BuildContext context, ScanDocument doc) async {
   final s = AppServices.instance;
   final req = ExportRequest(
     title: doc.title,
-    pageFiles: [for (final p in doc.pages) s.store.outputFile(doc.id, p.id).path],
+    pageFiles: await s.composer.pageFiles(doc.id, doc.pages),
     format: s.settings.defaultFormat,
     quality: s.settings.defaultQuality,
     pageSize: s.settings.pageSize,

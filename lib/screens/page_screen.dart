@@ -11,6 +11,7 @@ import '../widgets/ui_helpers.dart';
 import 'editors/adjust_screen.dart';
 import 'editors/crop_screen.dart';
 import 'editors/erase_screen.dart';
+import 'forms/form_editor_screen.dart';
 import 'text_screen.dart';
 
 /// Full-screen page viewer/editor: zoom, filters, rotation, delete.
@@ -78,6 +79,16 @@ class _PageScreenState extends State<PageScreen> {
             MaterialPageRoute(builder: (_) => AdjustScreen(original: original, page: page)));
         if (r != null) await _update(filter: r.filter, edits: page.edits.copyWith(adjust: r.adjust));
     }
+  }
+
+  Future<void> _openForm() async {
+    final page = _page;
+    if (page == null || _busy) return;
+    final saved = await Navigator.of(context)
+        .push<bool>(MaterialPageRoute(builder: (_) => FormEditorScreen(docId: widget.docId, pageId: page.id)));
+    if (saved != true || !mounted) return;
+    final r = await _store.getDocument(widget.docId);
+    if (mounted) setState(() => _doc = r.valueOrNull ?? _doc);
   }
 
   Future<void> _update({PageFilter? filter, int? rotation, PageEdits? edits}) async {
@@ -149,7 +160,7 @@ class _PageScreenState extends State<PageScreen> {
                     final p = doc.pages[i];
                     return InteractiveViewer(
                       maxScale: 6,
-                      child: PageImage(file: _store.outputFile(doc.id, p.id), version: '${p.renderKey}'),
+                      child: FilledPageImage(docId: doc.id, page: p),
                     );
                   },
                 ),
@@ -179,8 +190,11 @@ class _PageScreenState extends State<PageScreen> {
                         ],
                       ),
                     ),
-                    Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(children: [
                       _Tool(icon: Icons.crop_rotate, label: tr('قص'), onTap: _busy ? null : () => _openEditor('crop')),
+                      _Tool(icon: Icons.edit_document, label: tr('تعبئة وتوقيع'), onTap: _busy ? null : _openForm),
                       _Tool(icon: Icons.auto_fix_normal, label: tr('إزالة'), onTap: _busy ? null : () => _openEditor('erase')),
                       _Tool(icon: Icons.tune, label: tr('ألوان'), onTap: _busy ? null : () => _openEditor('adjust')),
                       _Tool(
@@ -198,7 +212,7 @@ class _PageScreenState extends State<PageScreen> {
                           icon: Icons.rotate_right,
                           label: tr('يمين'),
                           onTap: _busy ? null : () => _update(rotation: page.rotation + 1)),
-                    ]),
+                    ])),
                   ]),
                 ),
               ),

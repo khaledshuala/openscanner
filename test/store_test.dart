@@ -161,4 +161,19 @@ void main() {
     doc = ok(await store.updatePage(doc.id, doc.pages.first.id, rotation: 1));
     expect(await store.pageText(doc.id, doc.pages.first), isNull);
   });
+
+  test('filled form is saved, kept apart from the render key, and turns with the page', () async {
+    var doc = ok(await store.createDocument([scans[0]]));
+    final p = doc.pages.first;
+    const layer = FormLayer([MarkAnnotation(id: 'm', cx: 0.1, cy: 0.2)]);
+    doc = ok(await store.updatePage(doc.id, p.id, form: layer));
+    expect(doc.pages.first.form, layer);
+    expect(doc.pages.first.renderKey, p.renderKey, reason: 'filling never re-renders the scan');
+    doc = ok(await store.updatePage(doc.id, p.id, rotation: 1));
+    final m = doc.pages.first.form.items.single;
+    expect(m.cx, closeTo(0.8, 1e-9));
+    expect(m.cy, closeTo(0.1, 1e-9));
+    final reloaded = ok(await store.getDocument(doc.id));
+    expect(reloaded.pages.first.form.items.single.cx, closeTo(0.8, 1e-9));
+  });
 }

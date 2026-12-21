@@ -81,7 +81,12 @@ class _AssistantScreenState extends State<AssistantScreen> {
     final pq = parseQuery(q);
     final facts = <String>[];
     String answer;
-    if (hits.isEmpty) {
+    final norm = ' ${normalizeText(q)} ';
+    final wantsFill = RegExp(r'(املا|املي|عبي|تعبيه|اكمل النموذج|fill|ausfuell|ausfuellen)').hasMatch(norm);
+    if (wantsFill) {
+      answer = tr('لتعبئة نموذج: افتح صفحته واضغط «تعبئة وتوقيع» ثم «تعبئة تلقائية». أستخدم «معلوماتي وتواقيعي» وأعرض عليك كل خانة لتراجعها قبل إضافتها.');
+      if (hits.isNotEmpty) answer = '$answer\n${tr('وجدت {n} نتائج، الأقرب أولاً:', {'n': hits.length})}';
+    } else if (hits.isEmpty) {
       answer = tr('لم أجد مستنداً يطابق سؤالك. جرّب كلمات أخرى، أو انتظر حتى تنتهي قراءة نصوص الصفحات.');
     } else {
       final top = hits.first;

@@ -1,8 +1,10 @@
 import 'package:flutter/foundation.dart';
 
 import '../l10n/tr.dart';
+import 'form_layer.dart';
 import 'page_edits.dart';
 
+export 'form_layer.dart';
 export 'page_edits.dart';
 
 /// Image filters available for a page.
@@ -34,7 +36,12 @@ class ScanPage {
     this.rotation = 0,
     this.renderKey,
     this.edits = PageEdits.none,
+    this.form = FormLayer.empty,
   });
+
+  /// Filled-in text, marks and signatures drawn on top of the render.
+  /// Not part of the render key: editing the form never re-renders the scan.
+  final FormLayer form;
 
   /// Crop, eraser strokes, auto finger removal, colour adjustments.
   final PageEdits edits;
@@ -51,9 +58,11 @@ class ScanPage {
   String get wantedKey => '${filter.name}_${rotation}_${edits.fingerprint}';
   bool get isRenderFresh => renderKey == wantedKey;
 
-  ScanPage copyWith({PageFilter? filter, int? rotation, PageEdits? edits, String? renderKey, bool clearRender = false}) =>
+  ScanPage copyWith(
+          {PageFilter? filter, int? rotation, PageEdits? edits, FormLayer? form, String? renderKey, bool clearRender = false}) =>
       ScanPage(
         id: id,
+        form: form ?? this.form,
         edits: edits ?? this.edits,
         filter: filter ?? this.filter,
         rotation: ((rotation ?? this.rotation) % 4 + 4) % 4,
@@ -66,6 +75,7 @@ class ScanPage {
         'rotation': rotation,
         'renderKey': renderKey,
         'edits': edits.toJson(),
+        if (!form.isEmpty) 'form': form.toJson(),
       };
 
   static ScanPage fromJson(Object? json) {
@@ -82,6 +92,7 @@ class ScanPage {
       rotation: rot is int ? ((rot % 4) + 4) % 4 : 0,
       renderKey: key is String ? key : null,
       edits: PageEdits.fromJson(json['edits']),
+      form: FormLayer.fromJson(json['form']),
     );
   }
 }

@@ -5,17 +5,20 @@ import 'package:path_provider/path_provider.dart';
 
 import 'services/document_store.dart';
 import 'services/export_service.dart';
+import 'services/form_painter.dart';
 import 'services/native_bridge.dart';
 import 'services/ocr_service.dart';
 import 'services/output_actions.dart';
+import 'services/profile.dart';
 import 'services/scanner_service.dart';
 import 'services/settings.dart';
+import 'services/signature_store.dart';
 import 'services/update_service.dart';
 
 /// Simple service locator, created once at start-up.
 class AppServices {
   AppServices._(this.store, this.exporter, this.scanner, this.actions, this.settings, this.native, this.updates,
-      this.version, this.tempDir, this.ocr);
+      this.version, this.tempDir, this.ocr, this.signatures, this.profile, this.composer);
 
   /// GitHub repository whose Releases carry the update APKs.
   static const updateRepo = 'khaledshuala/openscanner';
@@ -30,6 +33,9 @@ class AppServices {
   final String version;
   final Directory tempDir;
   final OcrService ocr;
+  final SignatureStore signatures;
+  final ProfileStore profile;
+  final FormComposer composer;
 
   static late final AppServices instance;
 
@@ -49,6 +55,9 @@ class AppServices {
     final info = await PackageInfo.fromPlatform();
     final store = DocumentStore(root);
     final support = await getApplicationSupportDirectory();
+    final signatures = SignatureStore(support);
+    final profile = ProfileStore(support);
+    await profile.load();
     instance = AppServices._(
       store,
       ExportService(tmp),
@@ -60,6 +69,9 @@ class AppServices {
       info.version,
       tmp,
       OcrService(store, support, languages: settings.ocrLanguages),
+      signatures,
+      profile,
+      FormComposer(store, signatures, tmp),
     );
   }
 }

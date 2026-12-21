@@ -14,6 +14,7 @@ import '../widgets/update_flow.dart';
 import 'about_screen.dart';
 import 'assistant_screen.dart';
 import 'document_screen.dart';
+import 'forms/profile_screen.dart';
 import 'settings_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -305,7 +306,8 @@ class _HomeScreenState extends State<HomeScreen> {
       updatedAt: DateTime.now(),
       pages: const [],
     );
-    final files = [for (final d in docs) for (final p in d.pages) _s.store.outputFile(d.id, p.id).path];
+    final files = [for (final d in docs) ...await _s.composer.pageFiles(d.id, d.pages)];
+    if (!mounted) return;
     await runExportFiles(context, combined.title, files, initialAction: action);
   }
 
@@ -551,12 +553,17 @@ class _HomeScreenState extends State<HomeScreen> {
             PopupMenuButton<String>(
               onSelected: (v) async {
                 if (v == 'folder') return _newFolder();
-                final page = v == 'settings' ? SettingsScreen() : AboutScreen();
+                final Widget page = switch (v) {
+                  'settings' => SettingsScreen(),
+                  'profile' => const ProfileScreen(),
+                  _ => AboutScreen(),
+                };
                 await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
                 await _reload();
               },
               itemBuilder: (_) => [
                 PopupMenuItem(value: 'folder', child: Text(tr('مجلد جديد'))),
+                PopupMenuItem(value: 'profile', child: Text(tr('معلوماتي وتواقيعي'))),
                 PopupMenuItem(value: 'settings', child: Text(tr('الإعدادات'))),
                 PopupMenuItem(value: 'about', child: Text(tr('حول التطبيق'))),
               ],
@@ -644,9 +651,10 @@ String formatSize(int bytes) {
 Widget _thumb(ScanDocument doc, int width, BoxFit fit) {
   final first = doc.pages.isEmpty ? null : doc.pages.first;
   if (first == null) return const Icon(Icons.insert_drive_file_outlined);
-  return PageImage(
-    file: AppServices.instance.store.outputFile(doc.id, first.id),
-    version: '${first.renderKey}_${doc.updatedAt.millisecondsSinceEpoch}',
+  return FilledPageImage(
+    docId: doc.id,
+    page: first,
+    extraVersion: '_${doc.updatedAt.millisecondsSinceEpoch}',
     thumbWidth: width,
     fit: fit,
   );

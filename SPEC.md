@@ -1,4 +1,4 @@
-# OpenScanner — SPEC (v1.0 → v1.2)
+# OpenScanner — SPEC (v1.0 → v1.3)
 
 Open-source, fully local document scanner for Android (tested target: Samsung phones).
 No account, no cloud, no analytics. All documents stay in the app's private storage
@@ -100,3 +100,27 @@ ERR_META_CORRUPT, ERR_EXPORT_FAILED, ERR_SHARE_FAILED, ERR_PRINT_FAILED, ERR_NOT
 3. Merge or folder delete half-done after a crash → atomic writes under the store lock; sources never modified during merge.
 4. Old v1 documents after upgrade → schemaVersion 2 reads v1 JSON with defaults; newer schemas are rejected, not misread.
 5. Missing translation → `tr()` falls back to Arabic; tests check en/de key parity and placeholders.
+
+## 11. v1.3 — Fill & sign
+**Inputs:** a rendered page; the user's taps, text and choices; "My details" (`profile.json`); saved signatures (`signatures/<id>.png` + `index.json`, app-private support folder); OCR words with boxes (Tesseract `RIL_WORD`).
+**Outputs:** `ScanPage.form` (JSON key `form`): a list of annotations, each anchored at a normalised point:
+- `text` (text, font sans/serif/mono/hand, size as a fraction of page width, ARGB colour, bold, align start/center/end; the anchor is the left edge, centre or right edge),
+- `mark` (check/cross/dot, size, colour),
+- `sign` (signature id, width fraction, angle −45..45°).
+The form is **not** part of `renderKey`: editing it never re-renders the scan. Quarter turns rotate the anchors. Display and export use one painter (`FormPainter`), so the exported file looks like the editor; composites are cached by render key + form fingerprint.
+
+**Auto fill:** OCR words → lines → label phrases (de/en/ar, composite first: "Name/Vorname", "Straße/Hausnr.", "PLZ/Wohnort", "Ort/Datum", then single fields) → value from the profile placed after the label (before it for Arabic labels), sized to the label and shrunk to fit before the next label. A label only counts when it ends with ":" or is followed by empty room. Fields that already have writing are skipped. Missing values are listed, never invented. Every proposal goes through a review list (keep / untick / edit) and the whole fill is one undo step.
+
+**Profile suggestions:** IBANs (mod-97 checked), e-mails, "12345 City", "…straße 5", and "Label: value" lines from OCR text. Shown with their source documents; the user picks.
+
+**Signatures:** drawn (smoothed strokes → trimmed transparent PNG) or lifted from a photo (local paper level per 32 px block, soft alpha, trim). Kept only in the app.
+
+### Out of scope (v1.3)
+Real PDF form fields (AcroForm), digital/qualified e-signatures, handwriting recognition, cloud sync of the profile.
+
+### Pre-mortem (v1.3)
+1. Wrong value in a legal form → nothing is added without review; values come only from the user's confirmed profile.
+2. Label false positives in body text → label must end with ":" or have empty room after it; whole-word matches only.
+3. Signature leaks → stored in app-private storage, never in exports unless placed; deleting it removes it from future composites.
+4. Text in the export differs from the screen → one painter for editor, thumbnails and export; composite tests check pixels.
+5. Rotation or re-crop breaks placement → anchors are normalised and turn with the page; re-cropping keeps them (user can move them).

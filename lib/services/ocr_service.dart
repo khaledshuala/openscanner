@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/result.dart';
 import '../models/scan_document.dart';
+import 'autofill.dart';
 import 'document_store.dart';
 import 'text_tools.dart';
 
@@ -49,6 +50,26 @@ class OcrService extends ChangeNotifier {
         final text = await _ch.invokeMethod<String>(
             'ocr', {'dataDir': dataRoot.path, 'langs': languages, 'path': imagePath});
         return cleanOcr(text ?? '');
+      });
+
+  /// Words with their boxes (normalised to the image), for filling forms.
+  Future<Result<(List<OcrWord>, double)>> words(String imagePath) =>
+      guard(ErrorCode.ocrFailed, 'تعذّرت قراءة النص.', () async {
+        await _ensureModels();
+        final r = await _ch.invokeMapMethod<String, Object?>(
+            'ocrWords', {'dataDir': dataRoot.path, 'langs': languages, 'path': imagePath});
+        final w = (r?['w'] as num?)?.toDouble() ?? 0, h = (r?['h'] as num?)?.toDouble() ?? 0;
+        final list = r?['words'];
+        final out = <OcrWord>[];
+        if (list is List && w > 0 && h > 0) {
+          for (final e in list) {
+            final word = OcrWord.tryParse(e, w, h);
+            // Very low confidence words are mostly noise (lines, stamps).
+            final conf = e is List && e.length > 5 && e[5] is num ? (e[5] as num).toDouble() : 100;
+            if (word != null && conf >= 30) out.add(word);
+          }
+        }
+        return (out, w > 0 ? h / w : 1.414);
       });
 
   /// Text of a page: cached, or recognised now and stored.

@@ -147,9 +147,9 @@ class _DocumentScreenState extends State<DocumentScreen> {
                       child: Row(children: [
                         SizedBox(
                           width: 110,
-                          child: PageImage(
-                            file: _store.outputFile(doc.id, p.id),
-                            version: '${p.renderKey}',
+                          child: FilledPageImage(
+                            docId: doc.id,
+                            page: p,
                             thumbWidth: 260,
                             fit: BoxFit.cover,
                           ),

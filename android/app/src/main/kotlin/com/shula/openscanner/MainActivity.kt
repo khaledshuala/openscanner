@@ -31,7 +31,7 @@ class MainActivity : FlutterActivity() {
     private var tess: TessBaseAPI? = null
     private var tessKey: String? = null
 
-    private fun recognise(dataDir: String, langs: String, path: String): String {
+    private fun api(dataDir: String, langs: String): TessBaseAPI {
         val key = "$dataDir|$langs"
         if (tess == null || tessKey != key) {
             tess?.recycle()
@@ -44,9 +44,36 @@ class MainActivity : FlutterActivity() {
             tess = api
             tessKey = key
         }
-        val api = tess!!
+        return tess!!
+    }
+
+    private fun recognise(dataDir: String, langs: String, path: String): String {
+        val api = api(dataDir, langs)
         api.setImage(File(path))
         return api.getUTF8Text() ?: ""
+    }
+
+    /** Words with pixel boxes: [text, left, top, right, bottom, confidence]. */
+    private fun recogniseWords(dataDir: String, langs: String, path: String): Map<String, Any> {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(path, bounds)
+        val api = api(dataDir, langs)
+        api.setImage(File(path))
+        api.getUTF8Text()
+        val words = ArrayList<List<Any>>()
+        val it = api.resultIterator ?: return mapOf("w" to bounds.outWidth, "h" to bounds.outHeight, "words" to words)
+        val level = TessBaseAPI.PageIteratorLevel.RIL_WORD
+        try {
+            it.begin()
+            do {
+                val text = it.getUTF8Text(level) ?: continue
+                val r = it.getBoundingRect(level)
+                words.add(listOf(text, r.left, r.top, r.right, r.bottom, it.confidence(level).toDouble()))
+            } while (it.next(level))
+        } finally {
+            it.delete()
+        }
+        return mapOf("w" to bounds.outWidth, "h" to bounds.outHeight, "words" to words)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -77,6 +104,18 @@ class MainActivity : FlutterActivity() {
                                 call.argument<String>("path")!!,
                             )
                             runOnUiThread { result.success(text) }
+                        } catch (e: Throwable) {
+                            runOnUiThread { result.error("ERR_OCR", e.message, null) }
+                        }
+                    }
+                    "ocrWords" -> ocrThread.execute {
+                        try {
+                            val r = recogniseWords(
+                                call.argument<String>("dataDir")!!,
+                                call.argument<String>("langs")!!,
+                                call.argument<String>("path")!!,
+                            )
+                            runOnUiThread { result.success(r) }
                         } catch (e: Throwable) {
                             runOnUiThread { result.error("ERR_OCR", e.message, null) }
                         }

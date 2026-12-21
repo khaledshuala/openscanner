@@ -212,13 +212,17 @@ class DocumentStore {
 
   /// Changes filter/rotation of one page and re-renders it.
   Future<Result<ScanDocument>> updatePage(String docId, String pageId,
-          {PageFilter? filter, int? rotation, PageEdits? edits}) =>
+          {PageFilter? filter, int? rotation, PageEdits? edits, FormLayer? form}) =>
       _mutate(docId, (doc) async {
         final idx = doc.pages.indexWhere((p) => p.id == pageId);
         if (idx < 0) {
           throw AppErrorException(AppError(ErrorCode.notFound, 'الصفحة غير موجودة.', {'pageId': pageId}));
         }
-        final changed = doc.pages[idx].copyWith(filter: filter, rotation: rotation, edits: edits);
+        final old = doc.pages[idx];
+        // Filled-in items follow the page when it is turned.
+        final turn = rotation == null ? 0 : ((rotation - old.rotation) % 4 + 4) % 4;
+        final changed =
+            old.copyWith(filter: filter, rotation: rotation, edits: edits, form: (form ?? old.form).rotated(turn));
         final rendered = changed.isRenderFresh ? changed : await _renderPage(docId, changed);
         final pages = [...doc.pages]..[idx] = rendered;
         return doc.copyWith(pages: pages);
@@ -396,7 +400,7 @@ class DocumentStore {
                 };
                 folder ??= src.folderId;
                 for (final p in src.pages) {
-                  final np = ScanPage(id: _uuid.v4(), filter: p.filter, rotation: p.rotation, edits: p.edits);
+                  final np = ScanPage(id: _uuid.v4(), filter: p.filter, rotation: p.rotation, edits: p.edits, form: p.form);
                   await originalFile(srcId, p.id).copy(originalFile(id, np.id).path);
                   final out = outputFile(srcId, p.id);
                   if (p.isRenderFresh && await out.exists()) {
