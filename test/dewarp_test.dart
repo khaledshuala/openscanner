@@ -75,6 +75,25 @@ void main() {
     expect(PageOps.detectSkew(textLines()).abs(), lessThan(0.6));
   });
 
+  test('straight form page is not "corrected" (regression: false 12-14° tilt)', () {
+    // A4-like form: table frame, many short words, a dark clip at the top.
+    final im = img.Image(width: 900, height: 1270)..clear(img.ColorRgb8(235, 235, 230));
+    img.fillRect(im, x1: 330, y1: 0, x2: 570, y2: 40, color: img.ColorRgb8(20, 20, 20));
+    img.drawRect(im, x1: 70, y1: 80, x2: 830, y2: 1150, color: img.ColorRgb8(60, 60, 60), thickness: 3);
+    img.drawLine(im, x1: 450, y1: 80, x2: 450, y2: 600, color: img.ColorRgb8(60, 60, 60), thickness: 2);
+    final rnd = math.Random(7);
+    for (var y = 100; y < 1130; y += 19) {
+      var x = 85;
+      while (x < 800) {
+        final len = 12 + rnd.nextInt(50);
+        img.fillRect(im, x1: x, y1: y, x2: math.min(x + len, 815), y2: y + 7, color: img.ColorRgb8(30, 30, 30));
+        x += len + 6 + rnd.nextInt(6);
+      }
+    }
+    expect(PageOps.detectSkew(im), 0);
+    expect(PageOps.detectSkew(PageOps.rotateFine(im, -9)), closeTo(9, 0.6));
+  });
+
   test('rotateFine keeps size and white corners', () {
     final out = PageOps.rotateFine(textLines(), 10);
     expect(out.width, 600);

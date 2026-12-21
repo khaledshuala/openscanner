@@ -125,8 +125,15 @@ class PageOps {
     for (var y = 0; y < h; y++) {
       for (var x = 0; x < w; x++) {
         final dx = x - cx, dy = y - cy;
-        final px = (cx + dx * cs - dy * sn).clamp(0.0, w - 1.0);
-        final py = (cy + dx * sn + dy * cs).clamp(0.0, h - 1.0);
+        final rx = cx + dx * cs - dy * sn, ry = cy + dx * sn + dy * cs;
+        if (rx < -0.5 || ry < -0.5 || rx > w - 0.5 || ry > h - 0.5) {
+          out[o++] = 255;
+          out[o++] = 255;
+          out[o++] = 255;
+          continue;
+        }
+        final px = rx.clamp(0.0, w - 1.0);
+        final py = ry.clamp(0.0, h - 1.0);
         final ix = px.floor(), iy = py.floor();
         final fx = px - ix, fy = py - iy;
         final ix1 = ix + 1 < w ? ix + 1 : ix, iy1 = iy + 1 < h ? iy + 1 : iy;
@@ -144,7 +151,7 @@ class PageOps {
   /// Estimates text skew in degrees (−15..15) from the dark pixels'
   /// horizontal projection: the right angle makes text lines line up.
   static double detectSkew(img.Image src) {
-    final small = img.copyResize(src, width: math.min(src.width, 700), interpolation: img.Interpolation.average);
+    final small = img.copyResize(src, width: math.min(src.width, 900), interpolation: img.Interpolation.average);
     final w = small.width, h = small.height;
     final rgb = small.getBytes(order: img.ChannelOrder.rgb);
     final luma = Uint8List(w * h);
@@ -152,20 +159,41 @@ class PageOps {
       luma[i] = (rgb[i * 3] * 77 + rgb[i * 3 + 1] * 150 + rgb[i * 3 + 2] * 29) >> 8;
     }
     final t = otsu(luma);
+    // Every dark pixel inside a 6 % margin (skips clips, background and
+    // shadows at the border). No index-stride sampling: a strided lattice
+    // aliases into false peaks at steep angles.
+    final mx = (w * 0.06).round(), my = (h * 0.06).round();
     final xs = <double>[], ys = <double>[];
-    final step = math.max(1, (w * h / 60000).floor());
-    for (var i = 0; i < luma.length; i += step) {
-      if (luma[i] < t) {
-        xs.add((i % w) - w / 2);
-        ys.add((i ~/ w) - h / 2);
+    for (var y = my; y < h - my; y++) {
+      for (var x = mx; x < w - mx; x++) {
+        if (luma[y * w + x] < t) {
+          xs.add(x - w / 2);
+          ys.add(y - h / 2);
+        }
       }
     }
     if (xs.length < 200) return 0;
+    // Keep the work bounded on very dark pages: thin evenly by count.
+    if (xs.length > 120000) {
+      final keep = xs.length / 120000;
+      final nx = <double>[], ny = <double>[];
+      for (var k = 0.0; k < xs.length; k += keep) {
+        nx.add(xs[k.floor()]);
+        ny.add(ys[k.floor()]);
+      }
+      xs
+        ..clear()
+        ..addAll(nx);
+      ys
+        ..clear()
+        ..addAll(ny);
+    }
+    final diag = math.sqrt(w * w + h * h).ceil();
     double score(double deg) {
       final r = deg * math.pi / 180, cs = math.cos(r), sn = math.sin(r);
-      final bins = Float64List(h * 2 + 2);
+      final bins = Float64List(diag * 2 + 2);
       for (var k = 0; k < xs.length; k++) {
-        final yy = (-xs[k] * sn + ys[k] * cs + h).round();
+        final yy = (-xs[k] * sn + ys[k] * cs + diag).round();
         if (yy >= 0 && yy < bins.length) bins[yy] += 1;
       }
       var sum = 0.0;
@@ -175,21 +203,25 @@ class PageOps {
       return sum;
     }
 
-    var best = 0.0, bestScore = score(0);
+    final zero = score(0);
+    var best = 0.0, bestScore = zero;
     for (var d = -15.0; d <= 15.0; d += 0.5) {
-      final sc = score(d);
-      if (sc > bestScore * 1.0001) {
-        bestScore = sc;
-        best = d;
-      }
-    }
-    for (var d = best - 0.4; d <= best + 0.4; d += 0.1) {
       final sc = score(d);
       if (sc > bestScore) {
         bestScore = sc;
         best = d;
       }
     }
+    for (var d = best - 0.5; d <= best + 0.5; d += 0.05) {
+      final sc = score(d);
+      if (sc > bestScore) {
+        bestScore = sc;
+        best = d;
+      }
+    }
+    // Only trust a clear winner: text lines that really are tilted give a
+    // much sharper profile than the straight reading. Otherwise keep 0.
+    if (bestScore < zero * 1.08) return 0;
     // Rotating by -skew straightens the text.
     return double.parse((-best).toStringAsFixed(1));
   }
