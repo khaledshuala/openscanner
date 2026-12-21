@@ -34,8 +34,7 @@ class ScannerService {
       }
       return Err(AppError(
         ErrorCode.scannerUnavailable,
-        'الماسح الذكي غير متاح الآن (يحتاج خدمات Google Play واتصالاً لأول مرة لتنزيل الوحدة). '
-            'يمكنك استخدام الكاميرا العادية أو المعرض.',
+        'الماسح الذكي غير متاح الآن (يحتاج خدمات Google Play واتصالاً لأول مرة لتنزيل الوحدة). يمكنك استخدام الكاميرا العادية أو المعرض.',
         {'code': e.code, 'message': e.message},
       ));
     } catch (e) {

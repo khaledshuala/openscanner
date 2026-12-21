@@ -69,4 +69,6 @@ flutter {
 dependencies {
     implementation("androidx.documentfile:documentfile:1.1.0")
     implementation("androidx.core:core-ktx:1.17.0")
+    // Tesseract4Android (Apache-2.0): on-device OCR for Arabic, English, German.
+    implementation(files("libs/tesseract4android-release.aar"))
 }

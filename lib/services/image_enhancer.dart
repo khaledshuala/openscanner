@@ -27,6 +27,7 @@ class ImageEnhancer {
     var image = decodeRgb(bytes, maxEdgeOverride);
     // Pipeline: crop/flatten → erase → filter → adjustments → rotate.
     if (edits.crop != null) image = PageOps.warp(image, edits.crop!);
+    image = PageOps.rotateFine(image, edits.angle);
     image = PageOps.erase(image, edits.strokes, edits.autoRemoveFingers);
     image = applyFilter(image, filter);
     image = PageOps.adjust(image, edits.adjust);

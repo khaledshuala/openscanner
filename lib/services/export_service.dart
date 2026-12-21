@@ -8,6 +8,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../core/result.dart';
+import '../l10n/tr.dart';
 import '../models/scan_document.dart';
 
 enum ExportFormat {
@@ -16,8 +17,9 @@ enum ExportFormat {
   png('صور PNG', 'png', 'image/png'),
   zip('ملف ZIP للصور', 'zip', 'application/zip');
 
-  const ExportFormat(this.label, this.extension, this.mimeType);
-  final String label;
+  const ExportFormat(this._label, this.extension, this.mimeType);
+  final String _label;
+  String get label => tr(_label);
   final String extension;
   final String mimeType;
 }
@@ -26,8 +28,9 @@ enum ExportQuality {
   high('جودة عالية', 0, 92),
   email('حجم صغير (للإيميل)', 1600, 70);
 
-  const ExportQuality(this.label, this.maxEdge, this.jpegQuality);
-  final String label;
+  const ExportQuality(this._label, this.maxEdge, this.jpegQuality);
+  final String _label;
+  String get label => tr(_label);
 
   /// 0 = keep size.
   final int maxEdge;
@@ -38,8 +41,9 @@ enum PdfPageSize {
   a4('A4'),
   original('حجم الصورة');
 
-  const PdfPageSize(this.label);
-  final String label;
+  const PdfPageSize(this._label);
+  final String _label;
+  String get label => tr(_label);
 }
 
 class ExportRequest {

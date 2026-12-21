@@ -121,4 +121,44 @@ void main() {
     expect(fixed.pages, hasLength(3));
     expect(await store.outputFile(doc.id, doc.pages.first.id).exists(), isTrue);
   });
+
+  test('folders: create, move docs, delete folder moves docs up', () async {
+    final parent = ok(await store.createFolder('عمل'));
+    final child = ok(await store.createFolder('فواتير', parentId: parent.id));
+    final doc = ok(await store.createDocument([scans[0]], folderId: child.id));
+    expect(doc.folderId, child.id);
+    final d2 = ok(await store.createDocument([scans[1]]));
+    ok(await store.moveDocuments([d2.id], parent.id));
+    expect(ok(await store.getDocument(d2.id)).folderId, parent.id);
+    expect((await store.moveDocuments([d2.id], 'nope')).isOk, isFalse);
+
+    ok(await store.deleteFolder(child.id));
+    expect(ok(await store.getDocument(doc.id)).folderId, parent.id, reason: 'doc moved to parent');
+    expect(ok(await store.listFolders()).map((f) => f.id), [parent.id]);
+    ok(await store.renameFolder(parent.id, 'Arbeit'));
+    expect(ok(await store.listFolders()).single.name, 'Arbeit');
+  });
+
+  test('merge combines pages in order and keeps sources', () async {
+    final a = ok(await store.createDocument([scans[0], scans[1]]));
+    final b = ok(await store.createDocument([scans[2]]));
+    await store.savePageText(a.id, a.pages.first, 'مرحبا Rechnung');
+    final m = ok(await store.mergeDocuments([b.id, a.id], title: 'مدمج'));
+    expect(m.pages, hasLength(3));
+    expect(m.title, 'مدمج');
+    for (final p in m.pages) {
+      expect(await store.outputFile(m.id, p.id).exists(), isTrue);
+    }
+    expect(await store.pageText(m.id, m.pages[1]), 'مرحبا Rechnung', reason: 'OCR text travels with the page');
+    expect(ok(await store.listDocuments()), hasLength(3));
+    expect((await store.mergeDocuments([a.id], title: 'x')).isOk, isFalse);
+  });
+
+  test('page text is invalidated when the page is edited', () async {
+    var doc = ok(await store.createDocument([scans[0]]));
+    await store.savePageText(doc.id, doc.pages.first, 'hello');
+    expect(await store.pageText(doc.id, doc.pages.first), 'hello');
+    doc = ok(await store.updatePage(doc.id, doc.pages.first.id, rotation: 1));
+    expect(await store.pageText(doc.id, doc.pages.first), isNull);
+  });
 }

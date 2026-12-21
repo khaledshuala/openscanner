@@ -26,15 +26,42 @@ class NPoint {
   int get hashCode => Object.hash(x, y);
 }
 
-/// Four crop corners: top-left, top-right, bottom-right, bottom-left.
+/// Crop outline: four corners (top-left, top-right, bottom-right, bottom-left)
+/// plus optional edge mid-points (top, right, bottom, left). A mid-point
+/// that is not on the straight edge bends that edge, which lets a curved
+/// (bent) page be flattened.
 @immutable
 class CropQuad {
-  const CropQuad(this.tl, this.tr, this.br, this.bl);
+  const CropQuad(this.tl, this.tr, this.br, this.bl, [this.mids]);
   final NPoint tl, tr, br, bl;
+
+  /// null = straight edges. Otherwise exactly 4 points: top, right, bottom, left.
+  final List<NPoint>? mids;
 
   static const full = CropQuad(NPoint(0, 0), NPoint(1, 0), NPoint(1, 1), NPoint(0, 1));
   List<NPoint> get points => [tl, tr, br, bl];
   bool get isFull => this == full;
+
+  /// Straight-line mid-points of the four edges.
+  List<NPoint> get straightMids => [
+        NPoint((tl.x + tr.x) / 2, (tl.y + tr.y) / 2),
+        NPoint((tr.x + br.x) / 2, (tr.y + br.y) / 2),
+        NPoint((br.x + bl.x) / 2, (br.y + bl.y) / 2),
+        NPoint((bl.x + tl.x) / 2, (bl.y + tl.y) / 2),
+      ];
+
+  /// Effective mid-points (straight ones when not bent).
+  List<NPoint> get edgeMids => mids ?? straightMids;
+
+  bool get isCurved {
+    final m = mids;
+    if (m == null) return false;
+    final s = straightMids;
+    for (var i = 0; i < 4; i++) {
+      if ((m[i].x - s[i].x).abs() > 0.002 || (m[i].y - s[i].y).abs() > 0.002) return true;
+    }
+    return false;
+  }
 
   /// Rejects degenerate (collapsed or self-crossing) quads.
   bool get isValid {
@@ -54,24 +81,57 @@ class CropQuad {
     return a.abs() / 2;
   }
 
+  /// Moves corner [i]; bent edges keep their bend relative to the corners.
   CropQuad withPoint(int i, NPoint v) {
+    final oldStraight = straightMids;
     final p = [...points]..[i] = v.clamp();
-    return CropQuad(p[0], p[1], p[2], p[3]);
+    final moved = CropQuad(p[0], p[1], p[2], p[3]);
+    final m = mids;
+    if (m == null) return moved;
+    final ns = moved.straightMids;
+    return moved.withMids([
+      for (var k = 0; k < 4; k++)
+        NPoint(ns[k].x + m[k].x - oldStraight[k].x, ns[k].y + m[k].y - oldStraight[k].y).clamp(),
+    ]);
   }
 
-  List<List<double>> toJson() => points.map((p) => p.toJson()).toList();
+  CropQuad withMid(int i, NPoint v) {
+    final m = [...edgeMids]..[i] = v.clamp();
+    return withMids(m);
+  }
+
+  CropQuad withMids(List<NPoint>? m) {
+    final q = CropQuad(tl, tr, br, bl, m == null ? null : List.unmodifiable(m));
+    return q.isCurved ? q : CropQuad(tl, tr, br, bl);
+  }
+
+  CropQuad get straightened => CropQuad(tl, tr, br, bl);
+
+  Object toJson() => mids == null
+      ? points.map((p) => p.toJson()).toList()
+      : {'c': points.map((p) => p.toJson()).toList(), 'm': mids!.map((p) => p.toJson()).toList()};
+
   static CropQuad? fromJson(Object? j) {
     if (j == null) return null;
-    if (j is! List || j.length != 4) throw const FormatException('bad crop');
-    final p = j.map(NPoint.fromJson).toList();
-    final q = CropQuad(p[0], p[1], p[2], p[3]);
-    return q.isValid ? q : null;
+    Object? corners = j;
+    Object? mids;
+    if (j is Map) {
+      corners = j['c'];
+      mids = j['m'];
+    }
+    if (corners is! List || corners.length != 4) throw const FormatException('bad crop');
+    final p = corners.map(NPoint.fromJson).toList();
+    var q = CropQuad(p[0], p[1], p[2], p[3]);
+    if (!q.isValid) return null;
+    if (mids is List && mids.length == 4) q = q.withMids(mids.map(NPoint.fromJson).toList());
+    return q;
   }
 
   @override
-  bool operator ==(Object other) => other is CropQuad && listEquals(other.points, points);
+  bool operator ==(Object other) =>
+      other is CropQuad && listEquals(other.points, points) && listEquals(other.mids, mids);
   @override
-  int get hashCode => Object.hashAll(points);
+  int get hashCode => Object.hash(Object.hashAll(points), mids == null ? 0 : Object.hashAll(mids!));
 }
 
 /// A painted eraser stroke in normalised coordinates of the cropped page.
@@ -155,7 +215,11 @@ class PageEdits {
     this.strokes = const [],
     this.autoRemoveFingers = false,
     this.adjust = Adjustments.none,
+    this.angle = 0,
   });
+
+  /// Fine rotation (deskew) in degrees, -20..20, applied after cropping.
+  final double angle;
 
   final CropQuad? crop;
   final List<EraseStroke> strokes;
@@ -170,8 +234,10 @@ class PageEdits {
     List<EraseStroke>? strokes,
     bool? autoRemoveFingers,
     Adjustments? adjust,
+    double? angle,
   }) =>
       PageEdits(
+        angle: (angle ?? this.angle).clamp(-20.0, 20.0),
         crop: clearCrop ? null : (crop ?? this.crop),
         strokes: List.unmodifiable(strokes ?? this.strokes),
         autoRemoveFingers: autoRemoveFingers ?? this.autoRemoveFingers,
@@ -183,6 +249,7 @@ class PageEdits {
         if (strokes.isNotEmpty) 'strokes': strokes.map((s) => s.toJson()).toList(),
         if (autoRemoveFingers) 'fingers': true,
         if (!adjust.isNone) 'adjust': adjust.toJson(),
+        if (angle != 0) 'angle': double.parse(angle.toStringAsFixed(2)),
       };
 
   static PageEdits fromJson(Object? j) {
@@ -193,6 +260,7 @@ class PageEdits {
       strokes: strokes is List ? List.unmodifiable(strokes.map(EraseStroke.fromJson)) : const [],
       autoRemoveFingers: j['fingers'] == true,
       adjust: Adjustments.fromJson(j['adjust']),
+      angle: j['angle'] is num && (j['angle'] as num).isFinite ? (j['angle'] as num).toDouble().clamp(-20.0, 20.0) : 0,
     );
   }
 

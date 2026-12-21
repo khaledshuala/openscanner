@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/tr.dart';
+
 import '../app_services.dart';
 import '../core/result.dart';
 import '../models/scan_document.dart';
@@ -8,6 +10,7 @@ import '../widgets/export_sheet.dart';
 import '../widgets/page_image.dart';
 import '../widgets/ui_helpers.dart';
 import 'page_screen.dart';
+import 'text_screen.dart';
 
 class DocumentScreen extends StatefulWidget {
   const DocumentScreen({super.key, required this.docId});
@@ -36,6 +39,7 @@ class _DocumentScreenState extends State<DocumentScreen> {
       _doc = r.valueOrNull ?? _doc;
       _loadError = r.errorOrNull;
     });
+    if (r.isOk && AppServices.instance.settings.autoOcr) AppServices.instance.ocr.enqueue(widget.docId);
   }
 
   void _apply(Result<ScanDocument> r) {
@@ -51,7 +55,7 @@ class _DocumentScreenState extends State<DocumentScreen> {
   Future<void> _rename() async {
     final doc = _doc;
     if (doc == null) return;
-    final t = await askText(context, title: 'اسم المستند', initial: doc.title);
+    final t = await askText(context, title: tr('اسم المستند'), initial: doc.title);
     if (t == null) return;
     _apply(await _store.rename(doc.id, t));
   }
@@ -69,14 +73,14 @@ class _DocumentScreenState extends State<DocumentScreen> {
       showDragHandle: true,
       builder: (ctx) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Padding(padding: EdgeInsets.only(bottom: 8), child: Text('تطبيق فلتر على كل الصفحات')),
+          Padding(padding: EdgeInsets.only(bottom: 8), child: Text(tr('تطبيق فلتر على كل الصفحات'))),
           for (final f in PageFilter.values)
             ListTile(title: Text(f.label), onTap: () => Navigator.pop(ctx, f)),
         ]),
       ),
     );
     if (f == null || !mounted) return;
-    _apply(await withProgress(context, 'جارٍ تحسين الصفحات...', () => _store.applyFilterToAll(widget.docId, f)));
+    _apply(await withProgress(context, tr('جارٍ تحسين الصفحات...'), () => _store.applyFilterToAll(widget.docId, f)));
   }
 
   Future<void> _openPage(int index) async {
@@ -106,7 +110,7 @@ class _DocumentScreenState extends State<DocumentScreen> {
       return Scaffold(
         appBar: AppBar(),
         body: Center(
-          child: _loadError == null ? const CircularProgressIndicator() : Text(_loadError!.message),
+          child: _loadError == null ? const CircularProgressIndicator() : Text(tr(_loadError!.message)),
         ),
       );
     }
@@ -114,12 +118,19 @@ class _DocumentScreenState extends State<DocumentScreen> {
       appBar: AppBar(
         title: GestureDetector(onTap: _rename, child: Text(doc.title, overflow: TextOverflow.ellipsis)),
         actions: [
-          IconButton(tooltip: 'إعادة التسمية', onPressed: _rename, icon: const Icon(Icons.edit_outlined)),
-          IconButton(tooltip: 'فلتر لكل الصفحات', onPressed: _filterAll, icon: const Icon(Icons.auto_fix_high)),
+          IconButton(tooltip: tr('إعادة التسمية'), onPressed: _rename, icon: const Icon(Icons.edit_outlined)),
+          IconButton(tooltip: tr('فلتر لكل الصفحات'), onPressed: _filterAll, icon: const Icon(Icons.auto_fix_high)),
+          IconButton(
+            tooltip: tr('النص المستخرج'),
+            onPressed: doc.pages.isEmpty
+                ? null
+                : () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => TextScreen(doc: doc))),
+            icon: const Icon(Icons.article_outlined),
+          ),
         ],
       ),
       body: doc.pages.isEmpty
-          ? const Center(child: Text('لا توجد صفحات. أضف صفحة.'))
+          ? Center(child: Text(tr('لا توجد صفحات. أضف صفحة.')))
           : ReorderableListView.builder(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
               itemCount: doc.pages.length,
@@ -149,7 +160,7 @@ class _DocumentScreenState extends State<DocumentScreen> {
                             mainAxisAlignment: MainAxisAlignment.center,
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('صفحة ${i + 1}', style: Theme.of(context).textTheme.titleMedium),
+                              Text(tr('صفحة {n}', {'n': i + 1}), style: Theme.of(context).textTheme.titleMedium),
                               Text(p.filter.label, style: Theme.of(context).textTheme.bodySmall),
                             ],
                           ),
@@ -166,20 +177,20 @@ class _DocumentScreenState extends State<DocumentScreen> {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
           child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
-            _BarButton(icon: Icons.add_a_photo_outlined, label: 'إضافة', onTap: _addPages),
+            _BarButton(icon: Icons.add_a_photo_outlined, label: tr('إضافة'), onTap: _addPages),
             _BarButton(
               icon: Icons.share,
-              label: 'مشاركة',
+              label: tr('مشاركة'),
               onTap: doc.pages.isEmpty ? null : () => runExport(context, doc, initialAction: OutputAction.share),
             ),
             _BarButton(
               icon: Icons.save_alt,
-              label: 'حفظ',
+              label: tr('حفظ'),
               onTap: doc.pages.isEmpty ? null : () => runExport(context, doc, initialAction: OutputAction.save),
             ),
             _BarButton(
               icon: Icons.print,
-              label: 'طباعة',
+              label: tr('طباعة'),
               onTap: doc.pages.isEmpty ? null : () => runExport(context, doc, initialAction: OutputAction.print),
             ),
           ]),

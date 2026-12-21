@@ -7,6 +7,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
+import com.googlecode.tesseract.android.TessBaseAPI
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -24,6 +25,29 @@ class MainActivity : FlutterActivity() {
     private val pickFolderRequest = 4711
     private var pendingPick: MethodChannel.Result? = null
     private val io = Executors.newSingleThreadExecutor()
+
+    // Tesseract is not thread-safe: one dedicated thread, one cached engine.
+    private val ocrThread = Executors.newSingleThreadExecutor()
+    private var tess: TessBaseAPI? = null
+    private var tessKey: String? = null
+
+    private fun recognise(dataDir: String, langs: String, path: String): String {
+        val key = "$dataDir|$langs"
+        if (tess == null || tessKey != key) {
+            tess?.recycle()
+            val api = TessBaseAPI()
+            if (!api.init(dataDir, langs)) {
+                api.recycle()
+                throw IllegalStateException("tesseract init failed for $langs")
+            }
+            api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
+            tess = api
+            tessKey = key
+        }
+        val api = tess!!
+        api.setImage(File(path))
+        return api.getUTF8Text() ?: ""
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -45,6 +69,18 @@ class MainActivity : FlutterActivity() {
                             runOnUiThread { result.error("ERR_STORAGE_IO", e.message, null) }
                         }
                     }
+                    "ocr" -> ocrThread.execute {
+                        try {
+                            val text = recognise(
+                                call.argument<String>("dataDir")!!,
+                                call.argument<String>("langs")!!,
+                                call.argument<String>("path")!!,
+                            )
+                            runOnUiThread { result.success(text) }
+                        } catch (e: Throwable) {
+                            runOnUiThread { result.error("ERR_OCR", e.message, null) }
+                        }
+                    }
                     "canInstallPackages" -> result.success(canInstall())
                     "openInstallPermission" -> {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -62,6 +98,11 @@ class MainActivity : FlutterActivity() {
                 result.error("ERR_NATIVE", e.message, null)
             }
         }
+    }
+
+    override fun onDestroy() {
+        ocrThread.execute { tess?.recycle(); tess = null }
+        super.onDestroy()
     }
 
     private fun pickFolder(result: MethodChannel.Result) {

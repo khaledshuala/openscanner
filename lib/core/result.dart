@@ -13,7 +13,8 @@ enum ErrorCode {
   shareFailed('ERR_SHARE_FAILED'),
   printFailed('ERR_PRINT_FAILED'),
   notFound('ERR_NOT_FOUND'),
-  networkTimeout('ERR_NETWORK_TIMEOUT');
+  networkTimeout('ERR_NETWORK_TIMEOUT'),
+  ocrFailed('ERR_OCR_FAILED');
 
   const ErrorCode(this.code);
   final String code;

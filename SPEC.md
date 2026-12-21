@@ -1,4 +1,4 @@
-# OpenScanner — SPEC (v1.0)
+# OpenScanner — SPEC (v1.0 → v1.2)
 
 Open-source, fully local document scanner for Android (tested target: Samsung phones).
 No account, no cloud, no analytics. All documents stay in the app's private storage
@@ -72,3 +72,31 @@ ERR_META_CORRUPT, ERR_EXPORT_FAILED, ERR_SHARE_FAILED, ERR_PRINT_FAILED, ERR_NOT
    serialising lock in `DocumentStore`; render keys make late results harmless.
 5. **Cache files deleted by OS (scanner returns files in cache dir)** → pages are copied
    into private app storage immediately after the scan, before any processing.
+
+---
+
+## 9. v1.1 additions
+- Page editors: manual 4-corner crop + perspective warp; eraser strokes + automatic removal of intruding objects (skin mask touching the border → push-pull inpaint); colour sliders (brightness, contrast, shadows, saturation, warmth, sharpness) with an Auto button.
+- PDF import (rasterised at 200 dpi) and convert to JPG/PNG/ZIP/PDF.
+- Grid/list views, sorting, settings screen, persistent SAF save folder, in-app updates from GitHub Releases (`khaledshuala/openscanner`, https only, prefers an `arm64` asset, `.part` download + size check).
+- `PageEdits` is part of `renderKey` via an FNV fingerprint, so any edit invalidates the cached render.
+
+## 10. v1.2 additions
+- **Bent pages:** `CropQuad` carries optional edge mid-points; warp adds Coons-blended quadratic bumps in rectified space. Auto-detection scans the edge mid-points of the found page.
+- **Tilted pages:** `PageEdits.angle` (−20..20°). `detectSkew` uses a projection profile (±15°); auto-deskew on import only when 0.5° < |angle| < 15°.
+- **Merge:** `mergeDocuments(ids, title)` copies originals, renders and OCR text into a new document; sources stay untouched. Multi-select can also export several documents as one file.
+- **Folders:** `folders.json` (id, name, parentId, createdAt); `ScanDocument.folderId`; schemaVersion 2 (v1 docs load with folderId = null). Deleting a folder moves its documents and sub-folders to the parent.
+- **OCR:** Tesseract (bundled tessdata_fast ara/eng/deu) through a native MethodChannel on one background thread. Text is stored per page in `text/<pageId>.json` with the page's `renderKey`; a mismatch marks it stale and re-queues it.
+- **Assistant:** fully local, no LLM. Normalisation (Arabic letters, digits, umlauts), cross-language synonyms, BM25-like ranking, intent parsing (find / amount / date / contact) and extraction of amounts, dates, IBANs, phones and e-mails. Read-aloud via the phone TTS.
+- **Views:** grid, list, large; sort by modified/created/name/pages/size, ascending or descending; group by none/month/folder.
+- **Languages:** Arabic (source keys), English and German via `tr()`; setting `system|ar|en|de`; the app rebuilds with the right text direction.
+
+### Out of scope (v1.2)
+- Cloud sync, accounts, online LLMs, handwriting recognition, iOS/desktop builds.
+
+### Pre-mortem (v1.2)
+1. OCR blocks the UI or crashes on huge pages → single native worker thread, pages rendered ≤ 3500 px, errors become `ERR_OCR_FAILED` and the page is skipped.
+2. Stale text after edits → text stored with renderKey; mismatch = re-OCR.
+3. Merge or folder delete half-done after a crash → atomic writes under the store lock; sources never modified during merge.
+4. Old v1 documents after upgrade → schemaVersion 2 reads v1 JSON with defaults; newer schemas are rejected, not misread.
+5. Missing translation → `tr()` falls back to Arabic; tests check en/de key parity and placeholders.

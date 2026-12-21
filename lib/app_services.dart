@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'services/document_store.dart';
 import 'services/export_service.dart';
 import 'services/native_bridge.dart';
+import 'services/ocr_service.dart';
 import 'services/output_actions.dart';
 import 'services/scanner_service.dart';
 import 'services/settings.dart';
@@ -14,7 +15,7 @@ import 'services/update_service.dart';
 /// Simple service locator, created once at start-up.
 class AppServices {
   AppServices._(this.store, this.exporter, this.scanner, this.actions, this.settings, this.native, this.updates,
-      this.version, this.tempDir);
+      this.version, this.tempDir, this.ocr);
 
   /// GitHub repository whose Releases carry the update APKs.
   static const updateRepo = 'khaledshuala/openscanner';
@@ -28,6 +29,7 @@ class AppServices {
   final UpdateService updates;
   final String version;
   final Directory tempDir;
+  final OcrService ocr;
 
   static late final AppServices instance;
 
@@ -45,8 +47,10 @@ class AppServices {
     final settings = await AppSettings.load();
     final native = NativeBridge();
     final info = await PackageInfo.fromPlatform();
+    final store = DocumentStore(root);
+    final support = await getApplicationSupportDirectory();
     instance = AppServices._(
-      DocumentStore(root),
+      store,
       ExportService(tmp),
       ScannerService(),
       OutputActions(native, settings),
@@ -55,6 +59,7 @@ class AppServices {
       UpdateService(repo: updateRepo, cacheDir: cache),
       info.version,
       tmp,
+      OcrService(store, support, languages: settings.ocrLanguages),
     );
   }
 }

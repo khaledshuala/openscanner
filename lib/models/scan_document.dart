@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../l10n/tr.dart';
 import 'page_edits.dart';
 
 export 'page_edits.dart';
@@ -13,8 +14,9 @@ enum PageFilter {
   bw('أبيض وأسود'),
   lighten('تفتيح');
 
-  const PageFilter(this.label);
-  final String label;
+  const PageFilter(this._label);
+  final String _label;
+  String get label => tr(_label);
 
   static PageFilter parse(Object? raw) {
     for (final f in values) {
@@ -92,7 +94,11 @@ class ScanDocument {
     required this.createdAt,
     required this.updatedAt,
     required this.pages,
+    this.folderId,
   });
+
+  /// Folder the document lives in; null = top level.
+  final String? folderId;
 
   /// v1 → v2: pages gained `edits` (read transparently, written as v2).
   static const schemaVersion = 2;
@@ -110,8 +116,11 @@ class ScanDocument {
     return t.length > maxTitleLength ? t.substring(0, maxTitleLength) : t;
   }
 
-  ScanDocument copyWith({String? title, List<ScanPage>? pages, DateTime? updatedAt}) => ScanDocument(
+  ScanDocument copyWith(
+          {String? title, List<ScanPage>? pages, DateTime? updatedAt, String? folderId, bool clearFolder = false}) =>
+      ScanDocument(
         id: id,
+        folderId: clearFolder ? null : (folderId ?? this.folderId),
         title: title == null ? this.title : normalizeTitle(title, fallback: this.title),
         createdAt: createdAt,
         updatedAt: updatedAt ?? DateTime.now(),
@@ -125,6 +134,7 @@ class ScanDocument {
         'createdAt': createdAt.toUtc().toIso8601String(),
         'updatedAt': updatedAt.toUtc().toIso8601String(),
         'pages': pages.map((p) => p.toJson()).toList(),
+        if (folderId != null) 'folderId': folderId,
       };
 
   static ScanDocument fromJson(Object? json) {
@@ -147,6 +157,45 @@ class ScanDocument {
       createdAt: parseDate(json['createdAt']),
       updatedAt: parseDate(json['updatedAt']),
       pages: List.unmodifiable(pages.map(ScanPage.fromJson)),
+      folderId: json['folderId'] is String && _safeId(json['folderId'] as String) ? json['folderId'] as String : null,
+    );
+  }
+}
+
+bool _safeId(String id) => id.isNotEmpty && !id.contains('/') && !id.contains('..');
+
+/// A folder for organising documents (may be nested via [parentId]).
+@immutable
+class DocFolder {
+  const DocFolder({required this.id, required this.name, this.parentId, required this.createdAt});
+  final String id;
+  final String name;
+  final String? parentId;
+  final DateTime createdAt;
+
+  DocFolder copyWith({String? name, String? parentId, bool clearParent = false}) => DocFolder(
+        id: id,
+        name: name == null ? this.name : ScanDocument.normalizeTitle(name, fallback: this.name),
+        parentId: clearParent ? null : (parentId ?? this.parentId),
+        createdAt: createdAt,
+      );
+
+  Map<String, Object?> toJson() => {
+        'id': id,
+        'name': name,
+        if (parentId != null) 'parentId': parentId,
+        'createdAt': createdAt.toUtc().toIso8601String(),
+      };
+
+  static DocFolder fromJson(Object? j) {
+    if (j is! Map || j['id'] is! String || !_safeId(j['id'] as String)) throw const FormatException('bad folder');
+    final parent = j['parentId'];
+    return DocFolder(
+      id: j['id'] as String,
+      name: ScanDocument.normalizeTitle(j['name'] is String ? j['name'] as String : '', fallback: 'مجلد'),
+      parentId: parent is String && _safeId(parent) ? parent : null,
+      createdAt: (j['createdAt'] is String ? DateTime.tryParse(j['createdAt'] as String) : null)?.toLocal() ??
+          DateTime.now(),
     );
   }
 }

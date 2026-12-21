@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/tr.dart';
+
 import '../../models/scan_document.dart';
 import '../../services/preview.dart';
 
@@ -93,11 +95,11 @@ class _AdjustScreenState extends State<AdjustScreen> {
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
-        title: const Text('الألوان والإضاءة'),
+        title: Text(tr('الألوان والإضاءة')),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, (filter: _filter, adjust: _a)),
-            child: const Text('تم', style: TextStyle(fontSize: 18)),
+            child: Text(tr('تم'), style: TextStyle(fontSize: 18)),
           ),
         ],
       ),
@@ -130,23 +132,23 @@ class _AdjustScreenState extends State<AdjustScreen> {
             ],
           ),
         ),
-        _slider('السطوع', Icons.brightness_6, _a.brightness, -100, (v) => _a = _a.copyWith(brightness: v)),
-        _slider('التباين', Icons.contrast, _a.contrast, -100, (v) => _a = _a.copyWith(contrast: v)),
-        _slider('الظلال', Icons.wb_shade, _a.shadows, -100, (v) => _a = _a.copyWith(shadows: v)),
-        _slider('التشبّع', Icons.palette_outlined, _a.saturation, -100, (v) => _a = _a.copyWith(saturation: v)),
-        _slider('الدفء', Icons.thermostat, _a.warmth, -100, (v) => _a = _a.copyWith(warmth: v)),
-        _slider('الحدّة', Icons.deblur, _a.sharpness, 0, (v) => _a = _a.copyWith(sharpness: v)),
+        _slider(tr('السطوع'), Icons.brightness_6, _a.brightness, -100, (v) => _a = _a.copyWith(brightness: v)),
+        _slider(tr('التباين'), Icons.contrast, _a.contrast, -100, (v) => _a = _a.copyWith(contrast: v)),
+        _slider(tr('الظلال'), Icons.wb_shade, _a.shadows, -100, (v) => _a = _a.copyWith(shadows: v)),
+        _slider(tr('التشبّع'), Icons.palette_outlined, _a.saturation, -100, (v) => _a = _a.copyWith(saturation: v)),
+        _slider(tr('الدفء'), Icons.thermostat, _a.warmth, -100, (v) => _a = _a.copyWith(warmth: v)),
+        _slider(tr('الحدّة'), Icons.deblur, _a.sharpness, 0, (v) => _a = _a.copyWith(sharpness: v)),
         SafeArea(
           top: false,
           child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-            TextButton.icon(onPressed: _auto, icon: const Icon(Icons.auto_fix_high), label: const Text('تلقائي')),
+            TextButton.icon(onPressed: _auto, icon: Icon(Icons.auto_fix_high), label: Text(tr('تلقائي'))),
             TextButton.icon(
               onPressed: () {
                 setState(() => _a = Adjustments.none);
                 _render();
               },
               icon: const Icon(Icons.restart_alt),
-              label: const Text('إعادة الضبط'),
+              label: Text(tr('إعادة الضبط')),
             ),
           ]),
         ),

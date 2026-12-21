@@ -25,6 +25,7 @@ Future<PreviewImage> renderPreview(
     Isolate.run(() {
       var image = ImageEnhancer.decodeRgb(original, edge);
       if (edits.crop != null) image = PageOps.warp(image, edits.crop!);
+      image = PageOps.rotateFine(image, edits.angle);
       image = PageOps.erase(image, edits.strokes, edits.autoRemoveFingers);
       image = ImageEnhancer.applyFilter(image, filter);
       image = PageOps.adjust(image, edits.adjust);
@@ -40,4 +41,11 @@ Future<Adjustments> suggestAdjustments(Uint8List original, PageEdits edits) => I
       var image = ImageEnhancer.decodeRgb(original, 800);
       if (edits.crop != null) image = PageOps.warp(image, edits.crop!);
       return PageOps.autoAdjust(image);
+    });
+
+/// Suggests a deskew angle for the cropped page.
+Future<double> detectSkewAngle(Uint8List original, CropQuad? crop) => Isolate.run(() {
+      var image = ImageEnhancer.decodeRgb(original, 1400);
+      if (crop != null) image = PageOps.warp(image, crop);
+      return PageOps.detectSkew(image);
     });

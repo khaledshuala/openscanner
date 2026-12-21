@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/tr.dart';
+
 import '../app_services.dart';
 import '../core/result.dart';
 import '../models/scan_document.dart';
@@ -16,15 +18,34 @@ class SettingsScreen extends StatelessWidget {
     return ListenableBuilder(
       listenable: s,
       builder: (context, _) => Scaffold(
-        appBar: AppBar(title: const Text('الإعدادات')),
+        appBar: AppBar(title: Text(tr('الإعدادات'))),
         body: ListView(children: [
-          const _Header('مكان الحفظ'),
+          _Header(tr('اللغة')),
+          _choice<String>(context, tr('لغة التطبيق'), Icons.language, s.language, const ['system', 'ar', 'en', 'de'],
+              (v) => switch (v) { 'ar' => 'العربية', 'en' => 'English', 'de' => 'Deutsch', _ => tr('لغة الهاتف') },
+              (v) => s.language = v),
+          _Header(tr('قراءة النصوص')),
+          SwitchListTile(
+            secondary: const Icon(Icons.text_snippet_outlined),
+            title: Text(tr('قراءة نصوص الصفحات تلقائياً')),
+            subtitle: Text(tr('للبحث والمساعد، داخل الهاتف بدون إنترنت')),
+            value: s.autoOcr,
+            onChanged: (v) => s.autoOcr = v,
+          ),
+          _choice<String>(context, tr('لغات النصوص'), Icons.translate, s.ocrLanguages,
+              const ['ara+eng+deu', 'ara+eng', 'ara', 'eng+deu', 'eng', 'deu'],
+              (v) => v.split('+').map((l) => switch (l) { 'ara' => 'العربية', 'eng' => 'English', _ => 'Deutsch' }).join(' + '),
+              (v) {
+                s.ocrLanguages = v;
+                AppServices.instance.ocr.languages = v;
+              }),
+          _Header(tr('مكان الحفظ')),
           ListTile(
             leading: const Icon(Icons.folder_outlined),
-            title: const Text('مجلد الحفظ في الهاتف'),
+            title: Text(tr('مجلد الحفظ في الهاتف')),
             subtitle: Text(s.saveFolderName == null
-                ? 'غير محدد: سيُسأل عن المكان في كل مرة'
-                : 'الذاكرة الداخلية ← ${s.saveFolderName}'),
+                ? tr('غير محدد: سيُسأل عن المكان في كل مرة')
+                : tr('الذاكرة الداخلية ← {f}', {'f': s.saveFolderName})),
             trailing: const Icon(Icons.chevron_left),
             onTap: () async {
               final r = await AppServices.instance.native.pickFolder();
@@ -32,7 +53,7 @@ class SettingsScreen extends StatelessWidget {
               switch (r) {
                 case Ok(value: final f?):
                   await s.setSaveFolder(f.uri, f.name);
-                  if (context.mounted) showInfo(context, 'سيتم الحفظ في «${f.name}»');
+                  if (context.mounted) showInfo(context, tr('سيتم الحفظ في «{f}»', {'f': f.name}));
                 case Ok():
                   break;
                 case Err(:final error):
@@ -43,55 +64,62 @@ class SettingsScreen extends StatelessWidget {
           if (s.saveFolderName != null)
             ListTile(
               leading: const Icon(Icons.folder_off_outlined),
-              title: const Text('إلغاء المجلد الثابت'),
+              title: Text(tr('إلغاء المجلد الثابت')),
               onTap: () => s.setSaveFolder(null, null),
             ),
           SwitchListTile(
             secondary: const Icon(Icons.save_as_outlined),
-            title: const Text('حفظ نسخة تلقائياً بعد كل مسح'),
-            subtitle: const Text('في المجلد المختار وبالصيغة الافتراضية'),
+            title: Text(tr('حفظ نسخة تلقائياً بعد كل مسح')),
+            subtitle: Text(tr('في المجلد المختار وبالصيغة الافتراضية')),
             value: s.autoSaveAfterScan,
             onChanged: s.saveFolderUri == null ? null : (v) => s.autoSaveAfterScan = v,
           ),
-          _choice<ExportFormat>(context, 'صيغة الحفظ الافتراضية', Icons.description_outlined, s.defaultFormat,
+          _choice<ExportFormat>(context, tr('صيغة الحفظ الافتراضية'), Icons.description_outlined, s.defaultFormat,
               ExportFormat.values, (f) => f.label, (v) => s.defaultFormat = v),
-          _choice<ExportQuality>(context, 'الجودة الافتراضية', Icons.high_quality_outlined, s.defaultQuality,
+          _choice<ExportQuality>(context, tr('الجودة الافتراضية'), Icons.high_quality_outlined, s.defaultQuality,
               ExportQuality.values, (q) => q.label, (v) => s.defaultQuality = v),
-          _choice<PdfPageSize>(context, 'حجم صفحة PDF', Icons.crop_portrait, s.pageSize, PdfPageSize.values,
+          _choice<PdfPageSize>(context, tr('حجم صفحة PDF'), Icons.crop_portrait, s.pageSize, PdfPageSize.values,
               (p) => p.label, (v) => s.pageSize = v),
-          const _Header('التصوير'),
+          _Header(tr('التصوير')),
           SwitchListTile(
             secondary: const Icon(Icons.crop_free),
-            title: const Text('كشف حواف الورقة تلقائياً'),
-            subtitle: const Text('للكاميرا العادية والصور المستوردة'),
+            title: Text(tr('كشف حواف الورقة تلقائياً')),
+            subtitle: Text(tr('للكاميرا العادية والصور المستوردة')),
             value: s.autoCrop,
             onChanged: (v) => s.autoCrop = v,
           ),
           SwitchListTile(
+            secondary: const Icon(Icons.align_horizontal_center),
+            title: Text(tr('تقويم ميل النص تلقائياً')),
+            subtitle: Text(tr('لكل الصفحات الجديدة، ومنها صفحات الماسح الذكي')),
+            value: s.autoDeskew,
+            onChanged: (v) => s.autoDeskew = v,
+          ),
+          SwitchListTile(
             secondary: const Icon(Icons.back_hand_outlined),
-            title: const Text('إزالة الأصابع تلقائياً'),
-            subtitle: const Text('يمكن تشغيلها أو إيقافها لكل صفحة من الممحاة'),
+            title: Text(tr('إزالة العناصر المتداخلة تلقائياً')),
+            subtitle: Text(tr('مثل الأصابع واليد عند أطراف الورقة، ويمكن تغييرها لكل صفحة من أداة «إزالة»')),
             value: s.autoFingers,
             onChanged: (v) => s.autoFingers = v,
           ),
-          _choice<PageFilter>(context, 'الفلتر الافتراضي للصور', Icons.auto_fix_high, s.cameraFilter,
+          _choice<PageFilter>(context, tr('الفلتر الافتراضي للصور'), Icons.auto_fix_high, s.cameraFilter,
               PageFilter.values, (f) => f.label, (v) => s.cameraFilter = v),
-          const _Header('المظهر'),
-          _choice<ThemeMode>(context, 'السمة', Icons.dark_mode_outlined, s.themeMode, ThemeMode.values,
-              (m) => switch (m) { ThemeMode.system => 'حسب الهاتف', ThemeMode.light => 'فاتح', ThemeMode.dark => 'داكن' },
+          _Header(tr('المظهر')),
+          _choice<ThemeMode>(context, tr('السمة'), Icons.dark_mode_outlined, s.themeMode, ThemeMode.values,
+              (m) => switch (m) { ThemeMode.system => tr('حسب الهاتف'), ThemeMode.light => tr('فاتح'), ThemeMode.dark => tr('داكن') },
               (v) => s.themeMode = v),
-          const _Header('التحديثات'),
+          _Header(tr('التحديثات')),
           SwitchListTile(
             secondary: const Icon(Icons.update),
-            title: const Text('فحص التحديثات تلقائياً'),
-            subtitle: const Text('مرة يومياً عند فتح التطبيق'),
+            title: Text(tr('فحص التحديثات تلقائياً')),
+            subtitle: Text(tr('مرة يومياً عند فتح التطبيق')),
             value: s.autoCheckUpdates,
             onChanged: (v) => s.autoCheckUpdates = v,
           ),
           ListTile(
             leading: const Icon(Icons.system_update),
-            title: const Text('تحقق من وجود تحديث الآن'),
-            subtitle: Text('النسخة الحالية ${AppServices.instance.version}'),
+            title: Text(tr('تحقق من وجود تحديث الآن')),
+            subtitle: Text(tr('النسخة الحالية {v}', {'v': AppServices.instance.version})),
             onTap: () => checkForUpdates(context),
           ),
           const SizedBox(height: 24),

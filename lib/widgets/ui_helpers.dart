@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/tr.dart';
+
 import '../core/result.dart';
 
 void showError(BuildContext context, AppError error) {
@@ -9,7 +11,7 @@ void showError(BuildContext context, AppError error) {
   if (!context.mounted) return;
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(error.message), behavior: SnackBarBehavior.floating));
+    ..showSnackBar(SnackBar(content: Text(tr(error.message)), behavior: SnackBarBehavior.floating));
 }
 
 void showInfo(BuildContext context, String message) {
@@ -29,8 +31,8 @@ Future<T> withProgress<T>(BuildContext context, String label, Future<T> Function
       canPop: false,
       child: AlertDialog(
         content: Row(children: [
-          const CircularProgressIndicator(),
-          const SizedBox(width: 20),
+          CircularProgressIndicator(),
+          SizedBox(width: 20),
           Expanded(child: Text(label)),
         ]),
       ),
@@ -56,24 +58,24 @@ Future<String?> askText(BuildContext context, {required String title, required S
         onSubmitted: (v) => Navigator.pop(ctx, v),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, controller.text), child: const Text('حفظ')),
+        TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('إلغاء'))),
+        FilledButton(onPressed: () => Navigator.pop(ctx, controller.text), child: Text(tr('حفظ'))),
       ],
     ),
   );
 }
 
-Future<bool> confirm(BuildContext context, String message, {String ok = 'حذف'}) async {
+Future<bool> confirm(BuildContext context, String message, {String? ok}) async {
   final r = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
       content: Text(message),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('إلغاء'))),
         FilledButton(
           style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
           onPressed: () => Navigator.pop(ctx, true),
-          child: Text(ok),
+          child: Text(ok ?? tr('حذف')),
         ),
       ],
     ),

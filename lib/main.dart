@@ -3,6 +3,7 @@ import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalization
 import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWidgetsLocalizations;
 
 import 'app_services.dart';
+import 'l10n/tr.dart';
 import 'screens/home_screen.dart';
 
 Future<void> main() async {
@@ -20,12 +21,15 @@ class OpenScannerApp extends StatelessWidget {
     final settings = AppServices.instance.settings;
     return ListenableBuilder(
       listenable: settings,
-      builder: (context, _) => MaterialApp(
+      builder: (context, _) {
+        Tr.lang = Tr.resolve(settings.language);
+        return MaterialApp(
+      key: ValueKey(Tr.lang), // rebuild every screen when the language changes
       themeMode: settings.themeMode,
       title: 'OpenScanner',
       debugShowCheckedModeBanner: false,
-      locale: const Locale('ar'),
-      supportedLocales: const [Locale('ar'), Locale('en')],
+      locale: Locale(Tr.lang),
+      supportedLocales: const [Locale('ar'), Locale('en'), Locale('de')],
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
@@ -34,6 +38,7 @@ class OpenScannerApp extends StatelessWidget {
       theme: ThemeData(colorSchemeSeed: seed, useMaterial3: true),
       darkTheme: ThemeData(colorSchemeSeed: seed, brightness: Brightness.dark, useMaterial3: true),
       home: const HomeScreen(),
-    ));
+    );
+      });
   }
 }

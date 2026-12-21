@@ -2,6 +2,8 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/tr.dart';
+
 import '../../models/scan_document.dart';
 import '../../services/preview.dart';
 
@@ -26,7 +28,7 @@ class _EraseScreenState extends State<EraseScreen> {
   bool _showResult = true;
   int _seq = 0;
 
-  PageEdits get _cropOnly => PageEdits(crop: widget.edits.crop);
+  PageEdits get _cropOnly => PageEdits(crop: widget.edits.crop, angle: widget.edits.angle);
 
   @override
   void initState() {
@@ -57,10 +59,10 @@ class _EraseScreenState extends State<EraseScreen> {
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
-        title: const Text('إزالة الزوائد'),
+        title: Text(tr('إزالة العناصر المتداخلة')),
         actions: [
           IconButton(
-            tooltip: 'تراجع',
+            tooltip: tr('تراجع'),
             onPressed: _strokes.isEmpty
                 ? null
                 : () {
@@ -71,7 +73,7 @@ class _EraseScreenState extends State<EraseScreen> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, widget.edits.copyWith(strokes: _strokes, autoRemoveFingers: _auto)),
-            child: const Text('تم', style: TextStyle(fontSize: 18)),
+            child: Text(tr('تم'), style: TextStyle(fontSize: 18)),
           ),
         ],
       ),
@@ -121,8 +123,8 @@ class _EraseScreenState extends State<EraseScreen> {
         child: SafeArea(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             SwitchListTile(
-              title: const Text('إزالة الأصابع واليد تلقائياً', style: TextStyle(color: Colors.white)),
-              subtitle: const Text('يكتشف لون الجلد عند أطراف الورقة', style: TextStyle(color: Colors.white70)),
+              title: Text(tr('إزالة العناصر المتداخلة تلقائياً'), style: TextStyle(color: Colors.white)),
+              subtitle: Text(tr('مثل الأصابع واليد عند أطراف الورقة'), style: TextStyle(color: Colors.white70)),
               value: _auto,
               onChanged: (v) {
                 setState(() => _auto = v);
@@ -137,18 +139,18 @@ class _EraseScreenState extends State<EraseScreen> {
                   value: _radius,
                   min: 0.008,
                   max: 0.09,
-                  label: 'حجم الفرشاة',
+                  label: tr('حجم الفرشاة'),
                   onChanged: (v) => setState(() => _radius = v),
                 ),
               ),
               TextButton(
                 onPressed: _result == null ? null : () => setState(() => _showResult = !_showResult),
-                child: Text(_showResult ? 'قبل' : 'بعد'),
+                child: Text(_showResult ? tr('قبل') : tr('بعد')),
               ),
             ]),
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(bottom: 8),
-              child: Text('امسح بإصبعك فوق ما تريد إزالته', style: TextStyle(color: Colors.white70)),
+              child: Text(tr('امسح بإصبعك فوق ما تريد إزالته'), style: TextStyle(color: Colors.white70)),
             ),
           ]),
         ),

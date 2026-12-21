@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/tr.dart';
+
 import '../app_services.dart';
 import '../core/result.dart';
 import '../models/scan_document.dart';
@@ -11,8 +13,9 @@ enum OutputAction {
   save('حفظ / تحويل الصيغة', Icons.save_alt),
   print('طباعة', Icons.print);
 
-  const OutputAction(this.label, this.icon);
-  final String label;
+  const OutputAction(this._label, this.icon);
+  final String _label;
+  String get label => tr(_label);
   final IconData icon;
 }
 
@@ -25,9 +28,18 @@ class ExportChoice {
   final OutputAction action;
 }
 
-/// Asks for format/quality, then exports and runs [initialAction].
-Future<void> runExport(BuildContext context, ScanDocument doc, {required OutputAction initialAction,
-    List<String>? onlyPageIds}) async {
+/// Asks for format/quality, then exports [doc] (or some of its pages) and runs the action.
+Future<void> runExport(BuildContext context, ScanDocument doc,
+    {required OutputAction initialAction, List<String>? onlyPageIds}) {
+  final store = AppServices.instance.store;
+  final pages = doc.pages.where((p) => onlyPageIds == null || onlyPageIds.contains(p.id));
+  return runExportFiles(context, doc.title, [for (final p in pages) store.outputFile(doc.id, p.id).path],
+      initialAction: initialAction);
+}
+
+/// Exports any list of page images as one output (one PDF / one ZIP / images).
+Future<void> runExportFiles(BuildContext context, String title, List<String> pageFiles,
+    {required OutputAction initialAction}) async {
   final choice = await showModalBottomSheet<ExportChoice>(
     context: context,
     showDragHandle: true,
@@ -36,15 +48,14 @@ Future<void> runExport(BuildContext context, ScanDocument doc, {required OutputA
   );
   if (choice == null || !context.mounted) return;
   final services = AppServices.instance;
-  final pages = doc.pages.where((p) => onlyPageIds == null || onlyPageIds.contains(p.id));
   final req = ExportRequest(
-    title: doc.title,
-    pageFiles: [for (final p in pages) services.store.outputFile(doc.id, p.id).path],
+    title: title,
+    pageFiles: pageFiles,
     format: choice.action == OutputAction.print ? ExportFormat.pdf : choice.format,
     quality: choice.quality,
     pageSize: choice.pageSize,
   );
-  final exported = await withProgress(context, 'جارٍ تجهيز الملف...', () => services.exporter.export(req));
+  final exported = await withProgress(context, tr('جارٍ تجهيز الملف...'), () => services.exporter.export(req));
   if (!context.mounted) return;
   switch (exported) {
     case Err(:final error):
@@ -52,7 +63,7 @@ Future<void> runExport(BuildContext context, ScanDocument doc, {required OutputA
     case Ok(value: final files):
       switch (choice.action) {
         case OutputAction.share:
-          final r = await services.actions.share(files, subject: doc.title);
+          final r = await services.actions.share(files, subject: title);
           if (r case Err(:final error) when context.mounted) showError(context, error);
         case OutputAction.save:
           final r = await services.actions.saveToDevice(files, askLocation: choice.askLocation);
@@ -61,7 +72,7 @@ Future<void> runExport(BuildContext context, ScanDocument doc, {required OutputA
             case Ok(:final value) when value > 0:
               final where = choice.askLocation ? '' : (services.settings.saveFolderName ?? '');
               showInfo(context,
-                  '${value == 1 ? 'تم الحفظ' : 'تم حفظ $value ملفات'}${where.isEmpty ? '' : ' في «$where»'}');
+                  '${value == 1 ? tr('تم الحفظ') : tr('تم حفظ {n} ملفات', {'n': value})}${where.isEmpty ? '' : tr(' في «{f}»', {'f': where})}');
             case Ok():
               break;
             case Err(:final error):
@@ -97,7 +108,7 @@ class _ExportSheetState extends State<_ExportSheet> {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('تصدير المستند', style: Theme.of(context).textTheme.titleLarge),
+          Text(tr('تصدير المستند'), style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 12),
           SegmentedButton<OutputAction>(
             segments: [
@@ -109,21 +120,21 @@ class _ExportSheetState extends State<_ExportSheet> {
           ),
           if (!isPrint) ...[
             const SizedBox(height: 16),
-            const Text('نوع الملف'),
+            Text(tr('نوع الملف')),
             Wrap(spacing: 8, children: [
               for (final f in ExportFormat.values)
                 ChoiceChip(label: Text(f.label), selected: _format == f, onSelected: (_) => setState(() => _format = f)),
             ]),
           ],
           const SizedBox(height: 12),
-          const Text('الجودة'),
+          Text(tr('الجودة')),
           Wrap(spacing: 8, children: [
             for (final q in ExportQuality.values)
               ChoiceChip(label: Text(q.label), selected: _quality == q, onSelected: (_) => setState(() => _quality = q)),
           ]),
           if (isPrint || _format == ExportFormat.pdf) ...[
             const SizedBox(height: 12),
-            const Text('حجم صفحة PDF'),
+            Text(tr('حجم صفحة PDF')),
             Wrap(spacing: 8, children: [
               for (final s in PdfPageSize.values)
                 ChoiceChip(label: Text(s.label), selected: _size == s, onSelected: (_) => setState(() => _size = s)),
@@ -134,12 +145,12 @@ class _ExportSheetState extends State<_ExportSheet> {
             if (_settings.saveFolderName != null)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text('اختيار مكان آخر (الافتراضي: ${_settings.saveFolderName})'),
+                title: Text(tr('اختيار مكان آخر (الافتراضي: {f})', {'f': _settings.saveFolderName})),
                 value: _askLocation,
                 onChanged: (v) => setState(() => _askLocation = v),
               )
             else
-              const Text('سيُطلب منك اختيار المكان. يمكنك تحديد مجلد ثابت من الإعدادات.',
+              Text(tr('سيُطلب منك اختيار المكان. يمكنك تحديد مجلد ثابت من الإعدادات.'),
                   style: TextStyle(fontSize: 12)),
           ],
           const SizedBox(height: 20),

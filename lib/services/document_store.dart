@@ -17,6 +17,13 @@ typedef PageRenderer = Future<Uint8List> Function(Uint8List bytes, ScanPage page
 Future<Uint8List> isolateRenderer(Uint8List bytes, ScanPage page) => Isolate.run(
     () => ImageEnhancer.render(bytes, filter: page.filter, rotation: page.rotation, edits: page.edits));
 
+/// Detects text skew of a (cropped) original photo.
+Future<double> detectSkewInIsolate(Uint8List bytes, CropQuad? crop) => Isolate.run(() {
+      var image = ImageEnhancer.decodeRgb(bytes, 1400);
+      if (crop != null) image = PageOps.warp(image, crop);
+      return PageOps.detectSkew(image);
+    });
+
 /// Detects the page outline of an original photo (for camera/gallery imports).
 Future<CropQuad> detectCropInIsolate(Uint8List bytes) =>
     Isolate.run(() => PageOps.detectDocument(ImageEnhancer.decodeRgb(bytes, 1200)));
@@ -25,9 +32,15 @@ Future<CropQuad> detectCropInIsolate(Uint8List bytes) =>
 ///
 /// Layout: `<root>/docs/<docId>/{meta.json, orig/<pageId>.jpg, out/<pageId>.jpg}`
 class DocumentStore {
-  DocumentStore(this.root, {PageRenderer? renderer, Future<CropQuad> Function(Uint8List)? detector})
+  DocumentStore(this.root,
+      {PageRenderer? renderer,
+      Future<CropQuad> Function(Uint8List)? detector,
+      Future<double> Function(Uint8List, CropQuad?)? skewDetector})
       : _render = renderer ?? isolateRenderer,
-        _detect = detector ?? detectCropInIsolate;
+        _detect = detector ?? detectCropInIsolate,
+        _skew = skewDetector ?? detectSkewInIsolate;
+
+  final Future<double> Function(Uint8List, CropQuad?) _skew;
 
   final Directory root;
   final PageRenderer _render;
@@ -109,6 +122,8 @@ class DocumentStore {
     PageFilter filter = PageFilter.original,
     bool autoCrop = false,
     bool autoFingers = false,
+    bool autoDeskew = false,
+    String? folderId,
   }) =>
       _lock.run(() => guard(ErrorCode.storageIo, 'تعذّر حفظ المستند.', () async {
             if (imagePaths.isEmpty) {
@@ -119,7 +134,8 @@ class DocumentStore {
             await Directory('${dir.path}/orig').create(recursive: true);
             await Directory('${dir.path}/out').create(recursive: true);
             try {
-              final pages = await _importPages(id, imagePaths, filter, autoCrop: autoCrop, autoFingers: autoFingers);
+              final pages = await _importPages(id, imagePaths, filter,
+                  autoCrop: autoCrop, autoFingers: autoFingers, autoDeskew: autoDeskew);
               final now = DateTime.now();
               final doc = ScanDocument(
                 id: id,
@@ -127,6 +143,7 @@ class DocumentStore {
                 createdAt: now,
                 updatedAt: now,
                 pages: List.unmodifiable(pages),
+                folderId: folderId,
               );
               await _writeMeta(doc);
               return doc;
@@ -137,14 +154,15 @@ class DocumentStore {
           }));
 
   Future<Result<ScanDocument>> addPages(String docId, List<String> imagePaths,
-          {PageFilter filter = PageFilter.original, bool autoCrop = false, bool autoFingers = false}) =>
+          {PageFilter filter = PageFilter.original, bool autoCrop = false, bool autoFingers = false, bool autoDeskew = false}) =>
       _mutate(docId, (doc) async {
-        final pages = await _importPages(docId, imagePaths, filter, autoCrop: autoCrop, autoFingers: autoFingers);
+        final pages = await _importPages(docId, imagePaths, filter,
+            autoCrop: autoCrop, autoFingers: autoFingers, autoDeskew: autoDeskew);
         return doc.copyWith(pages: [...doc.pages, ...pages]);
       });
 
   Future<List<ScanPage>> _importPages(String docId, List<String> paths, PageFilter filter,
-      {bool autoCrop = false, bool autoFingers = false}) async {
+      {bool autoCrop = false, bool autoFingers = false, bool autoDeskew = false}) async {
     final pages = <ScanPage>[];
     final failures = <String>[];
     for (final path in paths) {
@@ -159,6 +177,11 @@ class DocumentStore {
         if (autoCrop) {
           final quad = await _detect(await originalFile(docId, page.id).readAsBytes());
           if (!quad.isFull) page = page.copyWith(edits: page.edits.copyWith(crop: quad));
+        }
+        if (autoDeskew) {
+          final a = await _skew(await originalFile(docId, page.id).readAsBytes(), page.edits.crop);
+          // Ignore tiny or implausible angles (photos, blank pages).
+          if (a.abs() >= 0.5 && a.abs() <= 15) page = page.copyWith(edits: page.edits.copyWith(angle: a));
         }
         pages.add(await _renderPage(docId, page));
       } catch (e) {
@@ -241,7 +264,7 @@ class DocumentStore {
         if (pages.length == doc.pages.length) {
           throw AppErrorException(AppError(ErrorCode.notFound, 'الصفحة غير موجودة.', {'pageId': pageId}));
         }
-        for (final f in [originalFile(docId, pageId), outputFile(docId, pageId)]) {
+        for (final f in [originalFile(docId, pageId), outputFile(docId, pageId), _textFile(docId, pageId)]) {
           if (await f.exists()) await f.delete();
         }
         return doc.copyWith(pages: pages);
@@ -260,6 +283,178 @@ class DocumentStore {
 
   /// Copies the original photo of a page (for editors that need the source).
   Future<Uint8List> readOriginal(String docId, String pageId) => originalFile(docId, pageId).readAsBytes();
+
+  // ---------------------------------------------------------------- folders
+
+  File get _foldersFile => File('${root.path}/folders.json');
+
+  Future<List<DocFolder>> _readFolders() async {
+    final f = _foldersFile;
+    if (!await f.exists()) return [];
+    try {
+      final j = jsonDecode(await f.readAsString());
+      if (j is! List) return [];
+      final out = <DocFolder>[];
+      for (final e in j) {
+        try {
+          out.add(DocFolder.fromJson(e));
+        } on FormatException {
+          // skip a broken entry, keep the rest
+        }
+      }
+      return out;
+    } on FormatException {
+      return [];
+    }
+  }
+
+  Future<void> _writeFolders(List<DocFolder> folders) async {
+    await root.create(recursive: true);
+    final tmp = File('${_foldersFile.path}.tmp');
+    await tmp.writeAsString(jsonEncode(folders.map((f) => f.toJson()).toList()), flush: true);
+    await tmp.rename(_foldersFile.path);
+  }
+
+  Future<Result<List<DocFolder>>> listFolders() =>
+      guard(ErrorCode.storageIo, 'تعذّر قراءة المجلدات.', _readFolders);
+
+  Future<Result<DocFolder>> createFolder(String name, {String? parentId}) =>
+      _lock.run(() => guard(ErrorCode.storageIo, 'تعذّر إنشاء المجلد.', () async {
+            final folders = await _readFolders();
+            final f = DocFolder(
+              id: _uuid.v4(),
+              name: ScanDocument.normalizeTitle(name, fallback: 'مجلد جديد'),
+              parentId: parentId != null && folders.any((x) => x.id == parentId) ? parentId : null,
+              createdAt: DateTime.now(),
+            );
+            await _writeFolders([...folders, f]);
+            return f;
+          }));
+
+  Future<Result<void>> renameFolder(String id, String name) =>
+      _lock.run(() => guard(ErrorCode.storageIo, 'تعذّر تعديل المجلد.', () async {
+            final folders = await _readFolders();
+            await _writeFolders([for (final f in folders) f.id == id ? f.copyWith(name: name) : f]);
+          }));
+
+  /// Deletes a folder. Its documents and sub-folders move up to its parent (nothing is lost).
+  Future<Result<void>> deleteFolder(String id) =>
+      _lock.run(() => guard(ErrorCode.storageIo, 'تعذّر حذف المجلد.', () async {
+            final folders = await _readFolders();
+            final gone = folders.where((f) => f.id == id).firstOrNull;
+            if (gone == null) return;
+            final parent = gone.parentId;
+            await _writeFolders([
+              for (final f in folders)
+                if (f.id != id) f.parentId == id ? f.copyWith(parentId: parent, clearParent: parent == null) : f,
+            ]);
+            if (await _docsDir.exists()) {
+              await for (final e in _docsDir.list()) {
+                if (e is! Directory) continue;
+                final docId = e.uri.pathSegments.where((x) => x.isNotEmpty).last;
+                final r = await _readMeta(docId);
+                if (r case Ok(:final value) when value.folderId == id) {
+                  await _writeMeta(value.copyWith(folderId: parent, clearFolder: parent == null));
+                }
+              }
+            }
+          }));
+
+  /// Moves documents into [folderId] (null = top level).
+  Future<Result<void>> moveDocuments(List<String> docIds, String? folderId) =>
+      _lock.run(() => guard(ErrorCode.storageIo, 'تعذّر نقل المستندات.', () async {
+            if (folderId != null && !(await _readFolders()).any((f) => f.id == folderId)) {
+              throw const AppErrorException(AppError(ErrorCode.notFound, 'المجلد غير موجود.'));
+            }
+            for (final id in docIds) {
+              final r = await _readMeta(id);
+              if (r case Ok(:final value)) {
+                await _writeMeta(value.copyWith(folderId: folderId, clearFolder: folderId == null));
+              }
+            }
+          }));
+
+  /// Combines several documents (in the given order) into one new document.
+  /// Page files are copied, so the sources stay untouched.
+  Future<Result<ScanDocument>> mergeDocuments(List<String> docIds, {required String title}) =>
+      _lock.run(() => guard(ErrorCode.storageIo, 'تعذّر دمج المستندات.', () async {
+            if (docIds.length < 2) {
+              throw const AppErrorException(AppError(ErrorCode.storageIo, 'اختر مستندين على الأقل.'));
+            }
+            final id = _uuid.v4();
+            final dir = docDir(id);
+            await Directory('${dir.path}/orig').create(recursive: true);
+            await Directory('${dir.path}/out').create(recursive: true);
+            try {
+              final pages = <ScanPage>[];
+              String? folder;
+              for (final srcId in docIds) {
+                final r = await _readMeta(srcId);
+                final src = switch (r) {
+                  Ok(:final value) => value,
+                  Err(:final error) => throw AppErrorException(error),
+                };
+                folder ??= src.folderId;
+                for (final p in src.pages) {
+                  final np = ScanPage(id: _uuid.v4(), filter: p.filter, rotation: p.rotation, edits: p.edits);
+                  await originalFile(srcId, p.id).copy(originalFile(id, np.id).path);
+                  final out = outputFile(srcId, p.id);
+                  if (p.isRenderFresh && await out.exists()) {
+                    await out.copy(outputFile(id, np.id).path);
+                    pages.add(np.copyWith(renderKey: np.wantedKey));
+                  } else {
+                    pages.add(await _renderPage(id, np));
+                  }
+                  final text = _textFile(srcId, p.id);
+                  if (await text.exists()) {
+                    await Directory('${dir.path}/text').create(recursive: true);
+                    final j = jsonDecode(await text.readAsString());
+                    if (j is Map) {
+                      j['key'] = np.wantedKey;
+                      await _textFile(id, np.id).writeAsString(jsonEncode(j));
+                    }
+                  }
+                }
+              }
+              final now = DateTime.now();
+              final doc = ScanDocument(
+                id: id,
+                title: ScanDocument.normalizeTitle(title),
+                createdAt: now,
+                updatedAt: now,
+                pages: List.unmodifiable(pages),
+                folderId: folder,
+              );
+              await _writeMeta(doc);
+              return doc;
+            } catch (_) {
+              if (await dir.exists()) await dir.delete(recursive: true);
+              rethrow;
+            }
+          }));
+
+  // ------------------------------------------------------------- page text
+
+  File _textFile(String docId, String pageId) => File('${docDir(docId).path}/text/$pageId.json');
+
+  /// Recognised text of a page, or null when missing or stale.
+  Future<String?> pageText(String docId, ScanPage page) async {
+    final f = _textFile(docId, page.id);
+    try {
+      if (!await f.exists()) return null;
+      final j = jsonDecode(await f.readAsString());
+      if (j is Map && j['key'] == page.wantedKey && j['text'] is String) return j['text'] as String;
+    } catch (_) {}
+    return null;
+  }
+
+  Future<void> savePageText(String docId, ScanPage page, String text) async {
+    final f = _textFile(docId, page.id);
+    await f.parent.create(recursive: true);
+    final tmp = File('${f.path}.tmp');
+    await tmp.writeAsString(jsonEncode({'key': page.wantedKey, 'text': text}), flush: true);
+    await tmp.rename(f.path);
+  }
 
   Future<Result<ScanDocument>> rename(String docId, String title) =>
       _mutate(docId, (doc) async => doc.copyWith(title: title));

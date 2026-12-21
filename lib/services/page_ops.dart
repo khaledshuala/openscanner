@@ -31,15 +31,50 @@ class PageOps {
     ];
   }
 
-  /// Warps the quad [crop] of [src] to a flat rectangle (perspective correction).
+  static List<double> _invert3(List<double> m) {
+    final a = m[0], b = m[1], c = m[2], d = m[3], e = m[4], f = m[5], g = m[6], h = m[7], i = m[8];
+    final A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g;
+    final det = a * A + b * B + c * C;
+    if (det.abs() < 1e-12) throw StateError('singular');
+    return [
+      A / det, -(b * i - c * h) / det, (b * f - c * e) / det, //
+      B / det, (a * i - c * g) / det, -(a * f - c * d) / det,
+      C / det, -(a * h - b * g) / det, (a * e - b * d) / det,
+    ];
+  }
+
+  static math.Point<double> _apply(List<double> m, double u, double v) {
+    final z = m[6] * u + m[7] * v + m[8];
+    return math.Point((m[0] * u + m[1] * v + m[2]) / z, (m[3] * u + m[4] * v + m[5]) / z);
+  }
+
+  /// Warps the outline [crop] of [src] to a flat rectangle.
+  ///
+  /// Straight edges: exact perspective (homography). Bent edges: the edge
+  /// curves are mapped into the rectified square and a Coons patch spreads
+  /// the bend smoothly over the page, then the homography is applied. This
+  /// flattens slightly bent/curled pages.
   static img.Image warp(img.Image src, CropQuad crop) {
     if (crop.isFull) return src;
     final w = src.width - 1.0, h = src.height - 1.0;
     final q = crop.points.map((p) => math.Point(p.x * w, p.y * h)).toList();
-    double d(math.Point<double> a, math.Point<double> b) => a.distanceTo(b);
-    final outW = math.max(8, ((d(q[0], q[1]) + d(q[3], q[2])) / 2).round());
-    final outH = math.max(8, ((d(q[0], q[3]) + d(q[1], q[2])) / 2).round());
     final m = _squareToQuad(q);
+
+    // Edge bend in unit space: offset of the mapped mid-point from the straight mid.
+    List<math.Point<double>>? bend;
+    if (crop.isCurved) {
+      final inv = _invert3(m);
+      final mids = crop.edgeMids.map((p) => _apply(inv, p.x * w, p.y * h)).toList();
+      const straight = [math.Point(0.5, 0.0), math.Point(1.0, 0.5), math.Point(0.5, 1.0), math.Point(0.0, 0.5)];
+      bend = [for (var k = 0; k < 4; k++) mids[k] - straight[k]];
+    }
+
+    double arc(math.Point<double> a, math.Point<double> b, math.Point<double> mid) =>
+        a.distanceTo(mid) + mid.distanceTo(b);
+    final mpx = crop.edgeMids.map((p) => math.Point(p.x * w, p.y * h)).toList();
+    final outW = math.max(8, ((arc(q[0], q[1], mpx[0]) + arc(q[3], q[2], mpx[2])) / 2).round());
+    final outH = math.max(8, ((arc(q[0], q[3], mpx[3]) + arc(q[1], q[2], mpx[1])) / 2).round());
+
     final s = src.getBytes(order: img.ChannelOrder.rgb);
     final sw = src.width, sh = src.height;
     final out = Uint8List(outW * outH * 3);
@@ -48,9 +83,18 @@ class PageOps {
       final v = outH == 1 ? 0.0 : y / (outH - 1);
       for (var x = 0; x < outW; x++) {
         final u = outW == 1 ? 0.0 : x / (outW - 1);
-        final z = m[6] * u + m[7] * v + m[8];
-        var px = (m[0] * u + m[1] * v + m[2]) / z;
-        var py = (m[3] * u + m[4] * v + m[5]) / z;
+        var uu = u, vv = v;
+        if (bend != null) {
+          // Quadratic edge bumps (0 at corners, full at mid), Coons-blended.
+          final bu = 4 * u * (1 - u), bv = 4 * v * (1 - v);
+          final dx = (1 - v) * bend[0].x * bu + v * bend[2].x * bu + (1 - u) * bend[3].x * bv + u * bend[1].x * bv;
+          final dy = (1 - v) * bend[0].y * bu + v * bend[2].y * bu + (1 - u) * bend[3].y * bv + u * bend[1].y * bv;
+          uu += dx;
+          vv += dy;
+        }
+        final z = m[6] * uu + m[7] * vv + m[8];
+        var px = (m[0] * uu + m[1] * vv + m[2]) / z;
+        var py = (m[3] * uu + m[4] * vv + m[5]) / z;
         px = px.clamp(0.0, w);
         py = py.clamp(0.0, h);
         final ix = px.floor(), iy = py.floor();
@@ -65,6 +109,89 @@ class PageOps {
       }
     }
     return img.Image.fromBytes(width: outW, height: outH, bytes: out.buffer, numChannels: 3);
+  }
+
+  /// Rotates by a small [degrees] about the centre, same size, edges replicated
+  /// (so no black corners appear on a white page).
+  static img.Image rotateFine(img.Image src, double degrees) {
+    if (degrees.abs() < 0.01) return src;
+    final w = src.width, h = src.height;
+    final s = src.getBytes(order: img.ChannelOrder.rgb);
+    final out = Uint8List(w * h * 3);
+    final rad = -degrees * math.pi / 180;
+    final cs = math.cos(rad), sn = math.sin(rad);
+    final cx = (w - 1) / 2, cy = (h - 1) / 2;
+    var o = 0;
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        final dx = x - cx, dy = y - cy;
+        final px = (cx + dx * cs - dy * sn).clamp(0.0, w - 1.0);
+        final py = (cy + dx * sn + dy * cs).clamp(0.0, h - 1.0);
+        final ix = px.floor(), iy = py.floor();
+        final fx = px - ix, fy = py - iy;
+        final ix1 = ix + 1 < w ? ix + 1 : ix, iy1 = iy + 1 < h ? iy + 1 : iy;
+        final a = (iy * w + ix) * 3, b = (iy * w + ix1) * 3, c = (iy1 * w + ix) * 3, e = (iy1 * w + ix1) * 3;
+        for (var k = 0; k < 3; k++) {
+          final top = s[a + k] + (s[b + k] - s[a + k]) * fx;
+          final bot = s[c + k] + (s[e + k] - s[c + k]) * fx;
+          out[o++] = (top + (bot - top) * fy).round();
+        }
+      }
+    }
+    return img.Image.fromBytes(width: w, height: h, bytes: out.buffer, numChannels: 3);
+  }
+
+  /// Estimates text skew in degrees (−15..15) from the dark pixels'
+  /// horizontal projection: the right angle makes text lines line up.
+  static double detectSkew(img.Image src) {
+    final small = img.copyResize(src, width: math.min(src.width, 700), interpolation: img.Interpolation.average);
+    final w = small.width, h = small.height;
+    final rgb = small.getBytes(order: img.ChannelOrder.rgb);
+    final luma = Uint8List(w * h);
+    for (var i = 0; i < luma.length; i++) {
+      luma[i] = (rgb[i * 3] * 77 + rgb[i * 3 + 1] * 150 + rgb[i * 3 + 2] * 29) >> 8;
+    }
+    final t = otsu(luma);
+    final xs = <double>[], ys = <double>[];
+    final step = math.max(1, (w * h / 60000).floor());
+    for (var i = 0; i < luma.length; i += step) {
+      if (luma[i] < t) {
+        xs.add((i % w) - w / 2);
+        ys.add((i ~/ w) - h / 2);
+      }
+    }
+    if (xs.length < 200) return 0;
+    double score(double deg) {
+      final r = deg * math.pi / 180, cs = math.cos(r), sn = math.sin(r);
+      final bins = Float64List(h * 2 + 2);
+      for (var k = 0; k < xs.length; k++) {
+        final yy = (-xs[k] * sn + ys[k] * cs + h).round();
+        if (yy >= 0 && yy < bins.length) bins[yy] += 1;
+      }
+      var sum = 0.0;
+      for (final b in bins) {
+        sum += b * b;
+      }
+      return sum;
+    }
+
+    var best = 0.0, bestScore = score(0);
+    for (var d = -15.0; d <= 15.0; d += 0.5) {
+      final sc = score(d);
+      if (sc > bestScore * 1.0001) {
+        bestScore = sc;
+        best = d;
+      }
+    }
+    for (var d = best - 0.4; d <= best + 0.4; d += 0.1) {
+      final sc = score(d);
+      if (sc > bestScore) {
+        bestScore = sc;
+        best = d;
+      }
+    }
+    // Rotating by -skew straightens the text.
+    return double.parse((-best).toStringAsFixed(1));
   }
 
   /// Finds the page outline (a bright paper on a darker surface).
@@ -122,7 +249,24 @@ class PageOps {
     }
     NPoint np(int i) => NPoint((i % w) / (w - 1), (i ~/ w) / (h - 1));
     final q = CropQuad(np(tl), np(tr), np(br), np(bl));
-    return q.isValid ? q : CropQuad.full;
+    if (!q.isValid) return CropQuad.full;
+    // Bent edges: find the real paper boundary at the middle of each edge.
+    bool inside(int x, int y) => x >= 0 && y >= 0 && x < w && y < h && label[y * w + x] == bestLabel;
+    NPoint? scan(NPoint mid, int dx, int dy) {
+      // Walk from well outside the straight mid-point towards it, stop at paper.
+      const reach = 40; // ~15% of the 256 px working image
+      var x = (mid.x * (w - 1)).round() - dx * reach, y = (mid.y * (h - 1)).round() - dy * reach;
+      for (var k = 0; k < reach * 2; k++, x += dx, y += dy) {
+        if (inside(x, y)) return NPoint(x / (w - 1), y / (h - 1));
+      }
+      return null;
+    }
+
+    final sm = q.straightMids;
+    final found = [scan(sm[0], 0, 1), scan(sm[1], -1, 0), scan(sm[2], 0, -1), scan(sm[3], 1, 0)];
+    final mids = [for (var k = 0; k < 4; k++) found[k] ?? sm[k]];
+    final curved = q.withMids(mids);
+    return curved.isCurved && curved.isValid ? curved : q;
   }
 
   // =============================================================== erasing

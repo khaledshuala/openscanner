@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/tr.dart';
+
 import '../app_services.dart';
 import '../core/result.dart';
 import '../models/scan_document.dart';
@@ -9,6 +11,7 @@ import '../widgets/ui_helpers.dart';
 import 'editors/adjust_screen.dart';
 import 'editors/crop_screen.dart';
 import 'editors/erase_screen.dart';
+import 'text_screen.dart';
 
 /// Full-screen page viewer/editor: zoom, filters, rotation, delete.
 class PageScreen extends StatefulWidget {
@@ -54,11 +57,17 @@ class _PageScreenState extends State<PageScreen> {
     if (!mounted) return;
     switch (tool) {
       case 'crop':
-        final q = await Navigator.of(context).push<CropQuad>(
-            MaterialPageRoute(builder: (_) => CropScreen(original: original, initial: page.edits.crop)));
-        if (q != null) {
-          // Strokes were drawn on the old crop; they no longer line up.
-          await _update(edits: page.edits.copyWith(crop: q, clearCrop: q.isFull, strokes: const []));
+        final r = await Navigator.of(context).push<({CropQuad crop, double angle})>(MaterialPageRoute(
+            builder: (_) => CropScreen(original: original, initial: page.edits.crop, initialAngle: page.edits.angle)));
+        if (r != null) {
+          final changed = r.crop != (page.edits.crop ?? CropQuad.full) || r.angle != page.edits.angle;
+          // Strokes were drawn on the old geometry; they no longer line up.
+          await _update(
+              edits: page.edits.copyWith(
+                  crop: r.crop,
+                  clearCrop: r.crop.isFull,
+                  angle: r.angle,
+                  strokes: changed ? const [] : page.edits.strokes));
         }
       case 'erase':
         final e = await Navigator.of(context).push<PageEdits>(
@@ -86,7 +95,7 @@ class _PageScreenState extends State<PageScreen> {
 
   Future<void> _delete() async {
     final page = _page;
-    if (page == null || !await confirm(context, 'حذف هذه الصفحة؟')) return;
+    if (page == null || !await confirm(context, tr('حذف هذه الصفحة؟'))) return;
     final r = await _store.deletePage(widget.docId, page.id);
     if (!mounted) return;
     switch (r) {
@@ -116,17 +125,17 @@ class _PageScreenState extends State<PageScreen> {
         appBar: AppBar(
           backgroundColor: Colors.black,
           foregroundColor: Colors.white,
-          title: Text(doc == null ? '' : 'صفحة ${_index + 1} من ${doc.pages.length}'),
+          title: Text(doc == null ? '' : tr('صفحة {a} من {b}', {'a': _index + 1, 'b': doc.pages.length})),
           leading: BackButton(onPressed: _busy ? null : () => Navigator.pop(context, _doc)),
           actions: [
             IconButton(
-              tooltip: 'مشاركة هذه الصفحة',
+              tooltip: tr('مشاركة هذه الصفحة'),
               icon: const Icon(Icons.share),
               onPressed: doc == null || page == null
                   ? null
                   : () => runExport(context, doc, initialAction: OutputAction.share, onlyPageIds: [page.id]),
             ),
-            IconButton(tooltip: 'حذف', icon: const Icon(Icons.delete_outline), onPressed: _busy ? null : _delete),
+            IconButton(tooltip: tr('حذف'), icon: const Icon(Icons.delete_outline), onPressed: _busy ? null : _delete),
           ],
         ),
         body: doc == null
@@ -171,16 +180,23 @@ class _PageScreenState extends State<PageScreen> {
                       ),
                     ),
                     Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-                      _Tool(icon: Icons.crop_rotate, label: 'قص', onTap: _busy ? null : () => _openEditor('crop')),
-                      _Tool(icon: Icons.auto_fix_normal, label: 'ممحاة', onTap: _busy ? null : () => _openEditor('erase')),
-                      _Tool(icon: Icons.tune, label: 'ألوان', onTap: _busy ? null : () => _openEditor('adjust')),
+                      _Tool(icon: Icons.crop_rotate, label: tr('قص'), onTap: _busy ? null : () => _openEditor('crop')),
+                      _Tool(icon: Icons.auto_fix_normal, label: tr('إزالة'), onTap: _busy ? null : () => _openEditor('erase')),
+                      _Tool(icon: Icons.tune, label: tr('ألوان'), onTap: _busy ? null : () => _openEditor('adjust')),
+                      _Tool(
+                          icon: Icons.article_outlined,
+                          label: tr('النص'),
+                          onTap: _busy || doc == null
+                              ? null
+                              : () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(builder: (_) => TextScreen(doc: doc, pageIndex: _index)))),
                       _Tool(
                           icon: Icons.rotate_left,
-                          label: 'يسار',
+                          label: tr('يسار'),
                           onTap: _busy ? null : () => _update(rotation: page.rotation - 1)),
                       _Tool(
                           icon: Icons.rotate_right,
-                          label: 'يمين',
+                          label: tr('يمين'),
                           onTap: _busy ? null : () => _update(rotation: page.rotation + 1)),
                     ]),
                   ]),

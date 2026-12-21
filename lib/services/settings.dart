@@ -1,10 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../l10n/tr.dart';
 import '../models/scan_document.dart';
 import 'export_service.dart';
 
-enum ViewMode { grid, list }
+enum ViewMode { grid, list, large }
+
+enum GroupBy { none, month, folder }
 
 enum SortBy {
   updated('آخر تعديل'),
@@ -13,8 +16,9 @@ enum SortBy {
   pages('عدد الصفحات'),
   size('الحجم');
 
-  const SortBy(this.label);
-  final String label;
+  const SortBy(this._label);
+  final String _label;
+  String get label => tr(_label);
 }
 
 T _enum<T extends Enum>(List<T> values, String? name, T fallback) {
@@ -37,6 +41,9 @@ class AppSettings extends ChangeNotifier {
 
   bool get autoCrop => _p.getBool('autoCrop') ?? true;
   set autoCrop(bool v) => _setBool('autoCrop', v);
+
+  bool get autoDeskew => _p.getBool('autoDeskew') ?? true;
+  set autoDeskew(bool v) => _setBool('autoDeskew', v);
 
   bool get autoFingers => _p.getBool('autoFingers') ?? false;
   set autoFingers(bool v) => _setBool('autoFingers', v);
@@ -68,9 +75,24 @@ class AppSettings extends ChangeNotifier {
   bool get autoSaveAfterScan => _p.getBool('autoSave') ?? false;
   set autoSaveAfterScan(bool v) => _setBool('autoSave', v);
 
+  // ---- text recognition
+  /// Tesseract language string, e.g. "ara+eng+deu".
+  String get ocrLanguages => _p.getString('ocrLangs') ?? 'ara+eng+deu';
+  set ocrLanguages(String v) => _set('ocrLangs', v);
+
+  bool get autoOcr => _p.getBool('autoOcr') ?? true;
+  set autoOcr(bool v) => _setBool('autoOcr', v);
+
+  /// UI language: "system", "ar", "en", "de".
+  String get language => _p.getString('lang') ?? 'system';
+  set language(String v) => _set('lang', v);
+
   // ---- browsing
   ViewMode get viewMode => _enum(ViewMode.values, _p.getString('view'), ViewMode.grid);
   set viewMode(ViewMode v) => _set('view', v.name);
+
+  GroupBy get groupBy => _enum(GroupBy.values, _p.getString('group'), GroupBy.none);
+  set groupBy(GroupBy v) => _set('group', v.name);
 
   SortBy get sortBy => _enum(SortBy.values, _p.getString('sort'), SortBy.updated);
   set sortBy(SortBy v) => _set('sort', v.name);
