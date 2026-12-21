@@ -8,7 +8,7 @@ void main() {
       title: 'فاتورة',
       createdAt: DateTime.utc(2026, 1, 2),
       updatedAt: DateTime.utc(2026, 1, 3),
-      pages: const [ScanPage(id: 'p1', filter: PageFilter.magic, rotation: 1, renderKey: 'magic_1')],
+      pages: const [ScanPage(id: 'p1', filter: PageFilter.magic, rotation: 1, renderKey: 'magic_1_0')],
     );
 
     test('round-trips', () {

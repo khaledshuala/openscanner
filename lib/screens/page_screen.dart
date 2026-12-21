@@ -6,6 +6,9 @@ import '../models/scan_document.dart';
 import '../widgets/export_sheet.dart';
 import '../widgets/page_image.dart';
 import '../widgets/ui_helpers.dart';
+import 'editors/adjust_screen.dart';
+import 'editors/crop_screen.dart';
+import 'editors/erase_screen.dart';
 
 /// Full-screen page viewer/editor: zoom, filters, rotation, delete.
 class PageScreen extends StatefulWidget {
@@ -44,11 +47,35 @@ class _PageScreenState extends State<PageScreen> {
     return d.pages[_index.clamp(0, d.pages.length - 1)];
   }
 
-  Future<void> _update({PageFilter? filter, int? rotation}) async {
+  Future<void> _openEditor(String tool) async {
+    final page = _page;
+    if (page == null || _busy) return;
+    final original = await _store.readOriginal(widget.docId, page.id);
+    if (!mounted) return;
+    switch (tool) {
+      case 'crop':
+        final q = await Navigator.of(context).push<CropQuad>(
+            MaterialPageRoute(builder: (_) => CropScreen(original: original, initial: page.edits.crop)));
+        if (q != null) {
+          // Strokes were drawn on the old crop; they no longer line up.
+          await _update(edits: page.edits.copyWith(crop: q, clearCrop: q.isFull, strokes: const []));
+        }
+      case 'erase':
+        final e = await Navigator.of(context).push<PageEdits>(
+            MaterialPageRoute(builder: (_) => EraseScreen(original: original, edits: page.edits)));
+        if (e != null) await _update(edits: e);
+      case 'adjust':
+        final r = await Navigator.of(context).push<({PageFilter filter, Adjustments adjust})>(
+            MaterialPageRoute(builder: (_) => AdjustScreen(original: original, page: page)));
+        if (r != null) await _update(filter: r.filter, edits: page.edits.copyWith(adjust: r.adjust));
+    }
+  }
+
+  Future<void> _update({PageFilter? filter, int? rotation, PageEdits? edits}) async {
     final page = _page;
     if (page == null || _busy) return; // ignore taps while rendering (race guard)
     setState(() => _busy = true);
-    final r = await _store.updatePage(widget.docId, page.id, filter: filter, rotation: rotation);
+    final r = await _store.updatePage(widget.docId, page.id, filter: filter, rotation: rotation, edits: edits);
     if (!mounted) return;
     setState(() {
       _busy = false;
@@ -144,18 +171,17 @@ class _PageScreenState extends State<PageScreen> {
                       ),
                     ),
                     Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-                      IconButton(
-                        color: Colors.white,
-                        tooltip: 'تدوير لليسار',
-                        icon: const Icon(Icons.rotate_left),
-                        onPressed: _busy ? null : () => _update(rotation: page.rotation - 1),
-                      ),
-                      IconButton(
-                        color: Colors.white,
-                        tooltip: 'تدوير لليمين',
-                        icon: const Icon(Icons.rotate_right),
-                        onPressed: _busy ? null : () => _update(rotation: page.rotation + 1),
-                      ),
+                      _Tool(icon: Icons.crop_rotate, label: 'قص', onTap: _busy ? null : () => _openEditor('crop')),
+                      _Tool(icon: Icons.auto_fix_normal, label: 'ممحاة', onTap: _busy ? null : () => _openEditor('erase')),
+                      _Tool(icon: Icons.tune, label: 'ألوان', onTap: _busy ? null : () => _openEditor('adjust')),
+                      _Tool(
+                          icon: Icons.rotate_left,
+                          label: 'يسار',
+                          onTap: _busy ? null : () => _update(rotation: page.rotation - 1)),
+                      _Tool(
+                          icon: Icons.rotate_right,
+                          label: 'يمين',
+                          onTap: _busy ? null : () => _update(rotation: page.rotation + 1)),
                     ]),
                   ]),
                 ),
@@ -163,4 +189,25 @@ class _PageScreenState extends State<PageScreen> {
       ),
     );
   }
+}
+
+class _Tool extends StatelessWidget {
+  const _Tool({required this.icon, required this.label, required this.onTap});
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, color: onTap == null ? Colors.white38 : Colors.white),
+            const SizedBox(height: 2),
+            Text(label, style: TextStyle(color: onTap == null ? Colors.white38 : Colors.white, fontSize: 12)),
+          ]),
+        ),
+      );
 }

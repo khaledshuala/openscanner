@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:image/image.dart' as img;
 
 import '../models/scan_document.dart';
+import 'page_ops.dart';
 
 /// Pure-Dart page enhancement. All functions are synchronous and isolate-safe:
 /// call them through `compute`/`Isolate.run` from the UI.
@@ -19,20 +20,31 @@ class ImageEnhancer {
     Uint8List bytes, {
     required PageFilter filter,
     int rotation = 0,
+    PageEdits edits = PageEdits.none,
     int quality = 90,
     int maxEdgeOverride = maxEdge,
   }) {
-    final decoded = img.decodeImage(bytes);
-    if (decoded == null) throw const FormatException('cannot decode image');
-    var image = img.bakeOrientation(decoded);
-    image = limitSize(image, maxEdgeOverride);
-    if (image.numChannels != 3 || image.format != img.Format.uint8) {
-      image = image.convert(format: img.Format.uint8, numChannels: 3);
-    }
+    var image = decodeRgb(bytes, maxEdgeOverride);
+    // Pipeline: crop/flatten → erase → filter → adjustments → rotate.
+    if (edits.crop != null) image = PageOps.warp(image, edits.crop!);
+    image = PageOps.erase(image, edits.strokes, edits.autoRemoveFingers);
     image = applyFilter(image, filter);
+    image = PageOps.adjust(image, edits.adjust);
     final turns = ((rotation % 4) + 4) % 4;
     if (turns != 0) image = img.copyRotate(image, angle: 90 * turns);
     return img.encodeJpg(image, quality: quality);
+  }
+
+  /// Decodes, applies EXIF orientation, limits size and converts to RGB8.
+  static img.Image decodeRgb(Uint8List bytes, [int edge = maxEdge]) {
+    final decoded = img.decodeImage(bytes);
+    if (decoded == null) throw const FormatException('cannot decode image');
+    var image = img.bakeOrientation(decoded);
+    image = limitSize(image, edge);
+    if (image.numChannels != 3 || image.format != img.Format.uint8) {
+      image = image.convert(format: img.Format.uint8, numChannels: 3);
+    }
+    return image;
   }
 
   static img.Image limitSize(img.Image image, int edge) {
@@ -67,7 +79,8 @@ class ImageEnhancer {
 
   // ---------------------------------------------------------------- helpers
 
-  static Uint8List _rgb(img.Image i) => i.getBytes(order: img.ChannelOrder.rgb);
+  /// Always a copy: getBytes may return a view of the image's own buffer.
+  static Uint8List _rgb(img.Image i) => Uint8List.fromList(i.getBytes(order: img.ChannelOrder.rgb));
 
   static img.Image _fromRgb(int w, int h, Uint8List rgb) =>
       img.Image.fromBytes(width: w, height: h, bytes: rgb.buffer, numChannels: 3);

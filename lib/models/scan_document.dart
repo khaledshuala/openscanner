@@ -1,5 +1,9 @@
 import 'package:flutter/foundation.dart';
 
+import 'page_edits.dart';
+
+export 'page_edits.dart';
+
 /// Image filters available for a page.
 enum PageFilter {
   original('الأصلية'),
@@ -27,7 +31,11 @@ class ScanPage {
     this.filter = PageFilter.original,
     this.rotation = 0,
     this.renderKey,
+    this.edits = PageEdits.none,
   });
+
+  /// Crop, eraser strokes, auto finger removal, colour adjustments.
+  final PageEdits edits;
 
   final String id;
   final PageFilter filter;
@@ -38,12 +46,13 @@ class ScanPage {
   /// Key of the currently rendered output; null = needs render.
   final String? renderKey;
 
-  String get wantedKey => '${filter.name}_$rotation';
+  String get wantedKey => '${filter.name}_${rotation}_${edits.fingerprint}';
   bool get isRenderFresh => renderKey == wantedKey;
 
-  ScanPage copyWith({PageFilter? filter, int? rotation, String? renderKey, bool clearRender = false}) =>
+  ScanPage copyWith({PageFilter? filter, int? rotation, PageEdits? edits, String? renderKey, bool clearRender = false}) =>
       ScanPage(
         id: id,
+        edits: edits ?? this.edits,
         filter: filter ?? this.filter,
         rotation: ((rotation ?? this.rotation) % 4 + 4) % 4,
         renderKey: clearRender ? null : (renderKey ?? this.renderKey),
@@ -54,6 +63,7 @@ class ScanPage {
         'filter': filter.name,
         'rotation': rotation,
         'renderKey': renderKey,
+        'edits': edits.toJson(),
       };
 
   static ScanPage fromJson(Object? json) {
@@ -69,6 +79,7 @@ class ScanPage {
       filter: PageFilter.parse(json['filter']),
       rotation: rot is int ? ((rot % 4) + 4) % 4 : 0,
       renderKey: key is String ? key : null,
+      edits: PageEdits.fromJson(json['edits']),
     );
   }
 }
@@ -83,7 +94,8 @@ class ScanDocument {
     required this.pages,
   });
 
-  static const schemaVersion = 1;
+  /// v1 → v2: pages gained `edits` (read transparently, written as v2).
+  static const schemaVersion = 2;
   static const maxTitleLength = 120;
 
   final String id;

@@ -1,0 +1,106 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../models/scan_document.dart';
+import 'export_service.dart';
+
+enum ViewMode { grid, list }
+
+enum SortBy {
+  updated('آخر تعديل'),
+  created('تاريخ الإنشاء'),
+  name('الاسم'),
+  pages('عدد الصفحات'),
+  size('الحجم');
+
+  const SortBy(this.label);
+  final String label;
+}
+
+T _enum<T extends Enum>(List<T> values, String? name, T fallback) {
+  for (final v in values) {
+    if (v.name == name) return v;
+  }
+  return fallback;
+}
+
+/// User preferences, persisted with shared_preferences. Listenable for UI.
+class AppSettings extends ChangeNotifier {
+  AppSettings._(this._p);
+  final SharedPreferences _p;
+
+  static Future<AppSettings> load() async => AppSettings._(await SharedPreferences.getInstance());
+
+  // ---- capture
+  PageFilter get cameraFilter => _enum(PageFilter.values, _p.getString('cameraFilter'), PageFilter.magic);
+  set cameraFilter(PageFilter v) => _set('cameraFilter', v.name);
+
+  bool get autoCrop => _p.getBool('autoCrop') ?? true;
+  set autoCrop(bool v) => _setBool('autoCrop', v);
+
+  bool get autoFingers => _p.getBool('autoFingers') ?? false;
+  set autoFingers(bool v) => _setBool('autoFingers', v);
+
+  // ---- saving / export
+  ExportFormat get defaultFormat => _enum(ExportFormat.values, _p.getString('format'), ExportFormat.pdf);
+  set defaultFormat(ExportFormat v) => _set('format', v.name);
+
+  ExportQuality get defaultQuality => _enum(ExportQuality.values, _p.getString('quality'), ExportQuality.high);
+  set defaultQuality(ExportQuality v) => _set('quality', v.name);
+
+  PdfPageSize get pageSize => _enum(PdfPageSize.values, _p.getString('pageSize'), PdfPageSize.a4);
+  set pageSize(PdfPageSize v) => _set('pageSize', v.name);
+
+  String? get saveFolderUri => _p.getString('folderUri');
+  String? get saveFolderName => _p.getString('folderName');
+  Future<void> setSaveFolder(String? uri, String? name) async {
+    if (uri == null) {
+      await _p.remove('folderUri');
+      await _p.remove('folderName');
+    } else {
+      await _p.setString('folderUri', uri);
+      await _p.setString('folderName', name ?? '');
+    }
+    notifyListeners();
+  }
+
+  /// Also save a copy to the folder automatically after every new scan.
+  bool get autoSaveAfterScan => _p.getBool('autoSave') ?? false;
+  set autoSaveAfterScan(bool v) => _setBool('autoSave', v);
+
+  // ---- browsing
+  ViewMode get viewMode => _enum(ViewMode.values, _p.getString('view'), ViewMode.grid);
+  set viewMode(ViewMode v) => _set('view', v.name);
+
+  SortBy get sortBy => _enum(SortBy.values, _p.getString('sort'), SortBy.updated);
+  set sortBy(SortBy v) => _set('sort', v.name);
+
+  bool get sortAscending => _p.getBool('sortAsc') ?? false;
+  set sortAscending(bool v) => _setBool('sortAsc', v);
+
+  ThemeMode get themeMode => _enum(ThemeMode.values, _p.getString('theme'), ThemeMode.system);
+  set themeMode(ThemeMode v) => _set('theme', v.name);
+
+  // ---- updates
+  bool get autoCheckUpdates => _p.getBool('autoUpdates') ?? true;
+  set autoCheckUpdates(bool v) => _setBool('autoUpdates', v);
+
+  DateTime? get lastUpdateCheck {
+    final ms = _p.getInt('lastUpdateCheck');
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+  }
+
+  set lastUpdateCheck(DateTime? v) {
+    if (v != null) _p.setInt('lastUpdateCheck', v.millisecondsSinceEpoch);
+  }
+
+  void _set(String k, String v) {
+    _p.setString(k, v);
+    notifyListeners();
+  }
+
+  void _setBool(String k, bool v) {
+    _p.setBool(k, v);
+    notifyListeners();
+  }
+}

@@ -9,21 +9,29 @@ import '../core/lock.dart';
 import '../core/result.dart';
 import '../models/scan_document.dart';
 import 'image_enhancer.dart';
+import 'page_ops.dart';
 
-typedef PageRenderer = Future<Uint8List> Function(Uint8List bytes, PageFilter filter, int rotation);
+typedef PageRenderer = Future<Uint8List> Function(Uint8List bytes, ScanPage page);
 
 /// Default renderer: runs the CPU-heavy work in a background isolate.
-Future<Uint8List> isolateRenderer(Uint8List bytes, PageFilter filter, int rotation) =>
-    Isolate.run(() => ImageEnhancer.render(bytes, filter: filter, rotation: rotation));
+Future<Uint8List> isolateRenderer(Uint8List bytes, ScanPage page) => Isolate.run(
+    () => ImageEnhancer.render(bytes, filter: page.filter, rotation: page.rotation, edits: page.edits));
+
+/// Detects the page outline of an original photo (for camera/gallery imports).
+Future<CropQuad> detectCropInIsolate(Uint8List bytes) =>
+    Isolate.run(() => PageOps.detectDocument(ImageEnhancer.decodeRgb(bytes, 1200)));
 
 /// Local, private storage for scanned documents.
 ///
 /// Layout: `<root>/docs/<docId>/{meta.json, orig/<pageId>.jpg, out/<pageId>.jpg}`
 class DocumentStore {
-  DocumentStore(this.root, {PageRenderer? renderer}) : _render = renderer ?? isolateRenderer;
+  DocumentStore(this.root, {PageRenderer? renderer, Future<CropQuad> Function(Uint8List)? detector})
+      : _render = renderer ?? isolateRenderer,
+        _detect = detector ?? detectCropInIsolate;
 
   final Directory root;
   final PageRenderer _render;
+  final Future<CropQuad> Function(Uint8List) _detect;
   final _lock = AsyncLock();
   final _uuid = const Uuid();
 
@@ -99,6 +107,8 @@ class DocumentStore {
     List<String> imagePaths, {
     String? title,
     PageFilter filter = PageFilter.original,
+    bool autoCrop = false,
+    bool autoFingers = false,
   }) =>
       _lock.run(() => guard(ErrorCode.storageIo, 'تعذّر حفظ المستند.', () async {
             if (imagePaths.isEmpty) {
@@ -109,7 +119,7 @@ class DocumentStore {
             await Directory('${dir.path}/orig').create(recursive: true);
             await Directory('${dir.path}/out').create(recursive: true);
             try {
-              final pages = await _importPages(id, imagePaths, filter);
+              final pages = await _importPages(id, imagePaths, filter, autoCrop: autoCrop, autoFingers: autoFingers);
               final now = DateTime.now();
               final doc = ScanDocument(
                 id: id,
@@ -127,13 +137,14 @@ class DocumentStore {
           }));
 
   Future<Result<ScanDocument>> addPages(String docId, List<String> imagePaths,
-          {PageFilter filter = PageFilter.original}) =>
+          {PageFilter filter = PageFilter.original, bool autoCrop = false, bool autoFingers = false}) =>
       _mutate(docId, (doc) async {
-        final pages = await _importPages(docId, imagePaths, filter);
+        final pages = await _importPages(docId, imagePaths, filter, autoCrop: autoCrop, autoFingers: autoFingers);
         return doc.copyWith(pages: [...doc.pages, ...pages]);
       });
 
-  Future<List<ScanPage>> _importPages(String docId, List<String> paths, PageFilter filter) async {
+  Future<List<ScanPage>> _importPages(String docId, List<String> paths, PageFilter filter,
+      {bool autoCrop = false, bool autoFingers = false}) async {
     final pages = <ScanPage>[];
     final failures = <String>[];
     for (final path in paths) {
@@ -142,9 +153,13 @@ class DocumentStore {
         failures.add(path);
         continue;
       }
-      final page = ScanPage(id: _uuid.v4(), filter: filter);
+      var page = ScanPage(id: _uuid.v4(), filter: filter, edits: PageEdits(autoRemoveFingers: autoFingers));
       await src.copy(originalFile(docId, page.id).path);
       try {
+        if (autoCrop) {
+          final quad = await _detect(await originalFile(docId, page.id).readAsBytes());
+          if (!quad.isFull) page = page.copyWith(edits: page.edits.copyWith(crop: quad));
+        }
         pages.add(await _renderPage(docId, page));
       } catch (e) {
         if (e is FileSystemException) rethrow;
@@ -164,7 +179,7 @@ class DocumentStore {
 
   Future<ScanPage> _renderPage(String docId, ScanPage page) async {
     final bytes = await originalFile(docId, page.id).readAsBytes();
-    final out = await _render(bytes, page.filter, page.rotation);
+    final out = await _render(bytes, page);
     final target = outputFile(docId, page.id);
     final tmp = File('${target.path}.tmp');
     await tmp.writeAsBytes(out, flush: true);
@@ -174,13 +189,13 @@ class DocumentStore {
 
   /// Changes filter/rotation of one page and re-renders it.
   Future<Result<ScanDocument>> updatePage(String docId, String pageId,
-          {PageFilter? filter, int? rotation}) =>
+          {PageFilter? filter, int? rotation, PageEdits? edits}) =>
       _mutate(docId, (doc) async {
         final idx = doc.pages.indexWhere((p) => p.id == pageId);
         if (idx < 0) {
           throw AppErrorException(AppError(ErrorCode.notFound, 'الصفحة غير موجودة.', {'pageId': pageId}));
         }
-        final changed = doc.pages[idx].copyWith(filter: filter, rotation: rotation);
+        final changed = doc.pages[idx].copyWith(filter: filter, rotation: rotation, edits: edits);
         final rendered = changed.isRenderFresh ? changed : await _renderPage(docId, changed);
         final pages = [...doc.pages]..[idx] = rendered;
         return doc.copyWith(pages: pages);
@@ -231,6 +246,20 @@ class DocumentStore {
         }
         return doc.copyWith(pages: pages);
       });
+
+  /// Total bytes used by a document on disk.
+  Future<int> documentSize(String docId) async {
+    var total = 0;
+    final dir = docDir(docId);
+    if (!await dir.exists()) return 0;
+    await for (final e in dir.list(recursive: true)) {
+      if (e is File) total += await e.length();
+    }
+    return total;
+  }
+
+  /// Copies the original photo of a page (for editors that need the source).
+  Future<Uint8List> readOriginal(String docId, String pageId) => originalFile(docId, pageId).readAsBytes();
 
   Future<Result<ScanDocument>> rename(String docId, String title) =>
       _mutate(docId, (doc) async => doc.copyWith(title: title));

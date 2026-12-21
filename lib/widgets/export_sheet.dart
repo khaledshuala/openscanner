@@ -8,7 +8,7 @@ import 'ui_helpers.dart';
 
 enum OutputAction {
   share('مشاركة (إيميل، واتساب...)', Icons.share),
-  save('حفظ في الجهاز', Icons.save_alt),
+  save('حفظ / تحويل الصيغة', Icons.save_alt),
   print('طباعة', Icons.print);
 
   const OutputAction(this.label, this.icon);
@@ -17,7 +17,8 @@ enum OutputAction {
 }
 
 class ExportChoice {
-  const ExportChoice(this.format, this.quality, this.pageSize, this.action);
+  const ExportChoice(this.format, this.quality, this.pageSize, this.action, {this.askLocation = false});
+  final bool askLocation;
   final ExportFormat format;
   final ExportQuality quality;
   final PdfPageSize pageSize;
@@ -54,11 +55,13 @@ Future<void> runExport(BuildContext context, ScanDocument doc, {required OutputA
           final r = await services.actions.share(files, subject: doc.title);
           if (r case Err(:final error) when context.mounted) showError(context, error);
         case OutputAction.save:
-          final r = await services.actions.saveToDevice(files);
+          final r = await services.actions.saveToDevice(files, askLocation: choice.askLocation);
           if (!context.mounted) return;
           switch (r) {
             case Ok(:final value) when value > 0:
-              showInfo(context, value == 1 ? 'تم الحفظ' : 'تم حفظ $value ملفات');
+              final where = choice.askLocation ? '' : (services.settings.saveFolderName ?? '');
+              showInfo(context,
+                  '${value == 1 ? 'تم الحفظ' : 'تم حفظ $value ملفات'}${where.isEmpty ? '' : ' في «$where»'}');
             case Ok():
               break;
             case Err(:final error):
@@ -80,10 +83,12 @@ class _ExportSheet extends StatefulWidget {
 }
 
 class _ExportSheetState extends State<_ExportSheet> {
-  var _format = ExportFormat.pdf;
-  var _quality = ExportQuality.high;
-  var _size = PdfPageSize.a4;
+  final _settings = AppServices.instance.settings;
+  late var _format = _settings.defaultFormat;
+  late var _quality = _settings.defaultQuality;
+  late var _size = _settings.pageSize;
   late var _action = widget.initialAction;
+  var _askLocation = false;
 
   @override
   Widget build(BuildContext context) {
@@ -124,13 +129,27 @@ class _ExportSheetState extends State<_ExportSheet> {
                 ChoiceChip(label: Text(s.label), selected: _size == s, onSelected: (_) => setState(() => _size = s)),
             ]),
           ],
+          if (_action == OutputAction.save) ...[
+            const SizedBox(height: 8),
+            if (_settings.saveFolderName != null)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text('اختيار مكان آخر (الافتراضي: ${_settings.saveFolderName})'),
+                value: _askLocation,
+                onChanged: (v) => setState(() => _askLocation = v),
+              )
+            else
+              const Text('سيُطلب منك اختيار المكان. يمكنك تحديد مجلد ثابت من الإعدادات.',
+                  style: TextStyle(fontSize: 12)),
+          ],
           const SizedBox(height: 20),
           SizedBox(
             width: double.infinity,
             child: FilledButton.icon(
               icon: Icon(_action.icon),
               label: Text(_action.label),
-              onPressed: () => Navigator.pop(context, ExportChoice(_format, _quality, _size, _action)),
+              onPressed: () => Navigator.pop(
+                  context, ExportChoice(_format, _quality, _size, _action, askLocation: _askLocation)),
             ),
           ),
         ]),

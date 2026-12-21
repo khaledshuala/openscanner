@@ -12,7 +12,8 @@ enum ErrorCode {
   exportFailed('ERR_EXPORT_FAILED'),
   shareFailed('ERR_SHARE_FAILED'),
   printFailed('ERR_PRINT_FAILED'),
-  notFound('ERR_NOT_FOUND');
+  notFound('ERR_NOT_FOUND'),
+  networkTimeout('ERR_NETWORK_TIMEOUT');
 
   const ErrorCode(this.code);
   final String code;

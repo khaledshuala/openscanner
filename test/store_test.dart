@@ -6,11 +6,12 @@ import 'package:openscanner/core/result.dart';
 import 'package:openscanner/models/scan_document.dart';
 import 'package:openscanner/services/document_store.dart';
 import 'package:openscanner/services/image_enhancer.dart';
+import 'package:openscanner/services/page_ops.dart';
 
 import 'test_images.dart';
 
-Future<Uint8List> _syncRenderer(Uint8List b, PageFilter f, int r) async =>
-    ImageEnhancer.render(b, filter: f, rotation: r);
+Future<Uint8List> _syncRenderer(Uint8List b, ScanPage p) async =>
+    ImageEnhancer.render(b, filter: p.filter, rotation: p.rotation, edits: p.edits);
 
 void main() {
   late Directory tmp;
@@ -19,7 +20,8 @@ void main() {
 
   setUp(() async {
     tmp = await Directory.systemTemp.createTemp('os_store');
-    store = DocumentStore(Directory('${tmp.path}/root'), renderer: _syncRenderer);
+    store = DocumentStore(Directory('${tmp.path}/root'),
+        renderer: _syncRenderer, detector: (b) async => PageOps.detectDocument(ImageEnhancer.decodeRgb(b, 1200)));
     // Simulate scanner output living in a cache folder.
     final cache = await Directory('${tmp.path}/cache').create();
     scans = [];

@@ -7,9 +7,15 @@ import 'package:share_plus/share_plus.dart';
 
 import '../core/result.dart';
 import 'export_service.dart';
+import 'native_bridge.dart';
+import 'settings.dart';
 
 /// What the user can do with exported files.
 class OutputActions {
+  OutputActions(this._native, this._settings);
+  final NativeBridge _native;
+  final AppSettings _settings;
+
   Future<Result<void>> share(List<ExportedFile> files, {String? subject}) => guard(
         ErrorCode.shareFailed,
         'تعذّرت المشاركة.',
@@ -21,9 +27,24 @@ class OutputActions {
         },
       );
 
-  /// Saves via the Android system dialog (no storage permission needed).
+  /// Saves into the folder chosen in Settings; falls back to the system
+  /// "save as" dialog when no folder is set or access was revoked.
   /// Returns the number of files saved (0 = cancelled).
-  Future<Result<int>> saveToDevice(List<ExportedFile> files) => guard(
+  Future<Result<int>> saveToDevice(List<ExportedFile> files, {bool askLocation = false}) async {
+    final folder = _settings.saveFolderUri;
+    if (!askLocation && folder != null && await _native.hasFolderAccess(folder)) {
+      var saved = 0;
+      for (final f in files) {
+        final r = await _native.saveToFolder(folder, f.path, f.name, f.mimeType);
+        if (r case Err(:final error)) return Err(error);
+        saved++;
+      }
+      return Ok(saved);
+    }
+    return _saveWithDialog(files);
+  }
+
+  Future<Result<int>> _saveWithDialog(List<ExportedFile> files) => guard(
         ErrorCode.exportFailed,
         'تعذّر الحفظ في الجهاز.',
         () async {
